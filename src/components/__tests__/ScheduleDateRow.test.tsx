@@ -6,12 +6,12 @@ describe('ScheduleDateRow', () => {
   afterEach(() => vi.useRealTimers());
 
   it('показывает выбранную дату и обновляет чётность при смене недели', () => {
-    const { rerender } = render(<ScheduleDateRow selectedDate={new Date(2026, 8, 1)} />);
-    expect(screen.getByText('1 сентября')).toHaveAttribute('datetime', '2026-09-01');
-    expect(screen.getByText('нечётная')).toHaveAttribute('aria-label', 'Нечётная неделя');
-    rerender(<ScheduleDateRow selectedDate={new Date(2026, 8, 7)} />);
-    expect(screen.getByText('7 сентября')).toBeInTheDocument();
+    const { rerender } = render(<ScheduleDateRow selectedDate={new Date(2026, 10, 25)} />);
+    expect(screen.getByText('25 ноября')).toHaveAttribute('datetime', '2026-11-25');
     expect(screen.getByText('чётная')).toHaveAttribute('aria-label', 'Чётная неделя');
+    rerender(<ScheduleDateRow selectedDate={new Date(2026, 10, 30)} />);
+    expect(screen.getByText('30 ноября')).toBeInTheDocument();
+    expect(screen.getByText('нечётная')).toHaveAttribute('aria-label', 'Нечётная неделя');
   });
 
   it('возвращает на актуальное сегодня одним нажатием', () => {

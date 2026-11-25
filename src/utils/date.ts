@@ -60,7 +60,7 @@ export const getMondayOfWeek = (date: Date): Date => {
 
 /**
  * Чётность учебной недели: год начинается 1 сентября, недели идут с понедельника.
- * Неделя, содержащая 1 сентября, — первая (нечётная), без сброса в январе/феврале.
+ * Чередование продолжается без сброса в январе и феврале.
  */
 export const isEvenAcademicWeek = (date: Date): boolean => {
   const year = date.getFullYear() - (date.getMonth() < 8 ? 1 : 0);
@@ -70,7 +70,10 @@ export const isEvenAcademicWeek = (date: Date): boolean => {
   const start = Date.UTC(startMonday.getFullYear(), startMonday.getMonth(), startMonday.getDate());
   const current = Date.UTC(monday.getFullYear(), monday.getMonth(), monday.getDate());
   const weekIndex = (current - start) / (7 * 24 * 60 * 60 * 1000);
-  return weekIndex % 2 === 1;
+  // В 2026/27 учебном году неделя 23–29 ноября чётная.
+  // Она отстоит на 12 недель от недели 1 сентября, поэтому та тоже чётная.
+  const evenWeekIndex = year === 2026 ? 0 : 1;
+  return weekIndex % 2 === evenWeekIndex;
 };
 
 export const parseTimeToMinutes = (time: string): number => {
