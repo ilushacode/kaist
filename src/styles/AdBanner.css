@@ -1,8 +1,7 @@
 /* AD BANNER (AdFox / РСЯ) */
 
 .ad-banner {
-  /* Пропорция баннера: ширина 5 частей, высота 1 часть.
-     Хочешь крупнее — поменяй на 4 / 1 (или 3 / 1). */
+  /* Пропорция баннера: ширина 5 частей, высота 1 часть. */
   --ad-banner-aspect: 5 / 1;
 
   flex-shrink: 0;
@@ -21,14 +20,12 @@
 /* Пустая реклама не оставляет отступов и промежутков между слотами. */
 .ad-banner:not(:has(.ad-banner__slot[data-ready='true'])) {
   margin: 0;
-  padding: 0;
   gap: 0;
 }
 
 .ad-banner__slot:not([data-ready='true']) {
   flex: 0 0 0;
   min-height: 0;
-  border: 0;
 }
 
 /* Карточки преподавателей выходят на 8px за поля родителя — повторяем. */
@@ -50,6 +47,8 @@
 .ad-banner__slot {
   position: relative;
   width: 100%;
+  min-width: 0;
+  padding-inline: 1px;
   max-height: 0;
   opacity: 0;
   overflow: hidden;
@@ -58,40 +57,54 @@
     max-height 0.45s cubic-bezier(0.4, 0, 0.2, 1),
     opacity 0.3s ease,
     background-color 0.2s ease,
-    border-color 0.2s ease;
+    box-shadow 0.2s ease;
 }
 
-/* Появился креатив — слот подрос (max-height выставляет JS по факту). */
+/* Рамка не отнимает высоту у креатива при раскрытии слота. */
 .ad-banner__slot[data-ready='true'] {
   background-color: color-mix(in srgb, var(--accent-background-color) 70%, transparent);
-  border: 1px solid color-mix(in srgb, var(--light-font-color) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--light-font-color) 10%, transparent);
 }
 
 .ad-banner--bleed .ad-banner__slot {
   border-radius: 0;
-  border-left: 0;
-  border-right: 0;
+  padding-inline: 0;
+}
+
+.ad-banner--bleed .ad-banner__slot[data-ready='true'] {
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--light-font-color) 10%, transparent),
+    inset 0 -1px color-mix(in srgb, var(--light-font-color) 10%, transparent);
+}
+
+.ad-banner__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--ad-banner-aspect);
 }
 
 .ad-banner__host {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: var(--ad-banner-aspect);
+  height: 100%;
+  max-height: 100%;
   overflow: hidden;
 }
 
-.ad-banner__host[hidden] {
-  display: none;
+.ad-banner__host[data-oversized] {
+  visibility: hidden;
 }
 
-/* AdFox рисует <a> с background-image и инлайновой высотой.
-   Перебиваем её, чтобы работала адаптивная пропорция. */
-.ad-banner__host a,
-.ad-banner__host iframe,
-.ad-banner__host img {
+/* Сохраняем подгонку собственного Banner Image [context] со ссылкой-фоном.
+   Размеры остальных элементов определяет рекламный SDK. */
+.ad-banner__host a[style*='background-image'][style*='height']:empty {
   display: block;
   width: 100% !important;
   height: 100% !important;
-  border: 0;
+  background-size: contain !important;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .ad-banner__close {
@@ -131,10 +144,4 @@
 .ad-banner__close:active {
   transform: scale(0.9);
   background-color: rgba(0, 0, 0, 0.45);
-}
-
-/* Блок внутри iframe не перехватывает жесты свайпа по расписанию —
-   они остаются на контейнере расписания. */
-.ad-banner__host iframe {
-  pointer-events: auto;
 }

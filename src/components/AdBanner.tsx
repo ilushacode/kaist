@@ -45,7 +45,6 @@ const collapseSlot = (slot: HTMLElement): void => {
 
 export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
   const slotsRef = useRef<Record<string, HTMLDivElement | null>>({});
-  const observersRef = useRef<Array<() => void>>([]);
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
 
   const placementList = useMemo(() => toPlacementList(placement), [placement]);
@@ -68,78 +67,21 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
     .join('|');
 
   useEffect(() => {
-    observersRef.current.forEach((disconnect) => disconnect());
-    observersRef.current = [];
-
-    // Реклама выключена на этом хосте (загрузчик не подключался, см. index.html):
-    // не создаём контейнеры и не копим колбэки в очереди SDK.
+    // Реклама выключена на этом хосте (см. index.html).
     if (!isAdsEnabled()) return;
 
     const placements = placementsKey
       ? (placementsKey.split('|') as AdPlacement[])
       : [];
-
+    const disconnectObservers: Array<() => void> = [];
     let hasPicked = false;
-
-    /**
-     * Наблюдатели одного контейнера: разворачивают слот, когда появился креатив.
-     * Кэшируются по id, чтобы повторный запуск эффекта не плодил лишние
-     * MutationObserver/ResizeObserver на том же host.
-     */
-    const expanders = new Map<string, { expand: () => void }>();
-
-    const ensureExpander = (
-      slot: HTMLDivElement,
-      host: HTMLDivElement
-    ): { expand: () => void } => {
-      const cached = expanders.get(host.id);
-      if (cached) return cached;
-
-      let frame = 0;
-      const expand = (): void => {
-        if (!host.isConnected) return;
-        // Основной сигнал — `onRender` от AdFox; эвристика и наблюдатели
-        // остаются страховкой для старых версий загрузчика и нестандартных
-        // шаблонов, которые `onRender` не вызывают.
-        const hasCreative =
-          host.dataset.adfoxRendered === 'true' || hasAdContent(host);
-        if (!hasCreative) return;
-
-        slot.dataset.ready = 'true';
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => {
-          const height = host.getBoundingClientRect().height;
-          if (height <= 0) return;
-          slot.style.maxHeight = `${height}px`;
-          slot.style.opacity = '1';
-        });
-      };
-
-      const mutation = new MutationObserver(expand);
-      mutation.observe(host, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['data-adfox-rendered'],
-      });
-
-      const resize = new ResizeObserver(expand);
-      resize.observe(host);
-
-      observersRef.current.push(() => {
-        mutation.disconnect();
-        resize.disconnect();
-        cancelAnimationFrame(frame);
-      });
-
-      const entry = { expand };
-      expanders.set(host.id, entry);
-      return entry;
-    };
 
     for (const name of placements) {
       const slot = slotsRef.current[name];
       if (!slot) continue;
+
+      const frame = slot.querySelector<HTMLDivElement>('.ad-banner__frame');
+      if (!frame) continue;
 
       const units = AD_PLACEMENTS[name] ?? [];
       const pickedName = picks[name];
@@ -153,7 +95,7 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
         // Контейнеры не удаляем: при StrictMode/смене таргета SDK может ещё
         // инициализировать блок и падает с CONTAINER_NOT_FOUND.
         // Невыбранные объявления просто прячем.
-        let host = slot.querySelector<HTMLDivElement>(
+        let host = frame.querySelector<HTMLDivElement>(
           `:scope > [data-ad-unit="${unit.name}"]`
         );
 
@@ -162,7 +104,7 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
           created.className = 'ad-banner__host';
           created.dataset.adUnit = unit.name;
           created.id = createContainerId(name);
-          slot.appendChild(created);
+          frame.appendChild(created);
           host = created;
 
           const containerId = created.id;
@@ -171,15 +113,15 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
             // Колбэк мог выполниться после размонтирования компонента.
             if (!created.isConnected) return;
 
-            const expander = ensureExpander(slot, created);
-
+            const markUnavailable = () => {
+              created.dataset.adfoxRendered = 'false';
+            };
             renderAdfoxBlock(unit, containerId, {
               onRender: () => {
                 created.dataset.adfoxRendered = 'true';
-                expander.expand();
               },
-              // Заглушка AdFox — показывать нечего, слот остаётся схлопнутым.
-              onStub: () => collapseSlot(slot),
+              onStub: markUnavailable,
+              onError: markUnavailable,
             });
           });
         }
@@ -192,7 +134,7 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
         continue;
       }
 
-      const pickedHost = slot.querySelector<HTMLDivElement>(
+      const pickedHost = frame.querySelector<HTMLDivElement>(
         `[data-ad-unit="${pickedName}"]`
       );
 
@@ -202,7 +144,78 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
       }
 
       hasPicked = true;
-      ensureExpander(slot, pickedHost).expand();
+      let animationFrame = 0;
+      const update = (): void => {
+        animationFrame = 0;
+        const { adfoxRendered } = pickedHost.dataset;
+        const hasCreative =
+          adfoxRendered !== 'false' &&
+          (adfoxRendered === 'true' || hasAdContent(pickedHost));
+        if (!hasCreative) {
+          collapseSlot(slot);
+          return;
+        }
+
+        const bounds = pickedHost.getBoundingClientRect();
+        if (bounds.height <= 0) return;
+
+        // Учитываем изменения размеров после onRender, не меняя геометрию
+        // iframe и не читая его документ.
+        const oversized = Array.from(observedElements).some((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 &&
+            (rect.right > bounds.right + 0.5 || rect.bottom > bounds.bottom + 0.5);
+        });
+        pickedHost.toggleAttribute('data-oversized', oversized);
+        if (oversized) {
+          collapseSlot(slot);
+          return;
+        }
+
+        slot.dataset.ready = 'true';
+        slot.style.maxHeight = `${bounds.height}px`;
+        slot.style.opacity = '1';
+      };
+
+      const scheduleUpdate = (): void => {
+        if (!animationFrame) animationFrame = requestAnimationFrame(update);
+      };
+
+      const resize = new ResizeObserver(scheduleUpdate);
+      const observedElements = new Set<Element>();
+      const observeSizes = (): void => {
+        resize.disconnect();
+        resize.observe(pickedHost);
+        observedElements.clear();
+        for (const element of pickedHost.querySelectorAll(':scope > *, iframe')) {
+          observedElements.add(element);
+          resize.observe(element);
+        }
+        scheduleUpdate();
+      };
+
+      const mutation = new MutationObserver((records) => {
+        if (records.some((record) => record.type === 'childList')) {
+          observeSizes();
+        } else {
+          scheduleUpdate();
+        }
+      });
+      mutation.observe(pickedHost, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-adfox-rendered', 'style', 'class', 'width', 'height'],
+      });
+      pickedHost.addEventListener('load', scheduleUpdate, true);
+      observeSizes();
+
+      disconnectObservers.push(() => {
+        mutation.disconnect();
+        resize.disconnect();
+        pickedHost.removeEventListener('load', scheduleUpdate, true);
+        cancelAnimationFrame(animationFrame);
+      });
     }
 
     // Диагностика: context.js так и не загрузился — обычно это блокировщик
@@ -222,8 +235,7 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
       : undefined;
 
     return () => {
-      observersRef.current.forEach((disconnect) => disconnect());
-      observersRef.current = [];
+      disconnectObservers.forEach((disconnect) => disconnect());
       if (watchdog !== undefined) window.clearTimeout(watchdog);
     };
   }, [placementsKey, picksKey, dismissed, picks]);
@@ -249,6 +261,7 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
               slotsRef.current[name] = el;
             }}
           >
+            <div className="ad-banner__frame" />
             {unitName && !dismissed[key] && (
               <button
                 type="button"

@@ -121,7 +121,7 @@ describe('AdBanner', () => {
     expect(slot.style.opacity).toBe('1');
   });
 
-  it('не разворачивает слот, если AdFox отдал заглушку', () => {
+  it('не разворачивает слот, если AdFox отдал заглушку', async () => {
     const create = vi.fn();
     window.Ya = { adfoxCode: { create } };
 
@@ -132,7 +132,37 @@ describe('AdBanner', () => {
     options.onStub?.();
 
     expect(slot.dataset.ready).toBeUndefined();
+    await waitFor(() => expect(slot.style.maxHeight).toBe('0px'));
+  });
+
+  it('сворачивает слот, если iframe увеличился после отрисовки', async () => {
+    const create = vi.fn();
+    window.Ya = { adfoxCode: { create } };
+
+    const { container } = render(<AdBanner placement="schedule-top" />);
+    const host = container.querySelector<HTMLDivElement>('.ad-banner__host')!;
+    const slot = container.querySelector<HTMLDivElement>('.ad-banner__slot')!;
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({
+      width: 320, height: 64,
+    }));
+
+    const wrapper = document.createElement('div');
+    const iframe = document.createElement('iframe');
+    const iframeBounds = vi.spyOn(iframe, 'getBoundingClientRect');
+    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 320, height: 64 }));
+    wrapper.appendChild(iframe);
+    host.appendChild(wrapper);
+    await waitFor(() => expect(slot.style.maxHeight).toBe('64px'));
+
+    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 320, height: 100 }));
+    iframe.height = '100';
+    await waitFor(() => expect(host).toHaveAttribute('data-oversized'));
     expect(slot.style.maxHeight).toBe('0px');
+
+    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 320, height: 64 }));
+    iframe.height = '64';
+    await waitFor(() => expect(slot.style.maxHeight).toBe('64px'));
+    expect(host).not.toHaveAttribute('data-oversized');
   });
 
   it('крестик сворачивает блок', async () => {
