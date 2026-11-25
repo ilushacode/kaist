@@ -5,12 +5,11 @@ import { AD_PLACEMENTS, type AdPlacement } from '../../config';
 
 const firstUnit = (placement: AdPlacement) => AD_PLACEMENTS[placement][0];
 
-/** Габариты креатива: jsdom всегда возвращает нули. */
-const mockHostHeight = (host: HTMLElement, height: number): void => {
-  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({
-    height,
-  } as unknown as DOMRect);
-};
+/** jsdom не вычисляет геометрию элементов. */
+const mockSize = (element: Element, width: number, height: number) =>
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ width, height })
+  );
 
 beforeEach(() => {
   // Реклама включается флагом из index.html; в тестах — вручную.
@@ -22,6 +21,7 @@ afterEach(() => {
   delete window.yaContextCb;
   delete window.__adsEnabled;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('AdBanner', () => {
@@ -112,7 +112,12 @@ describe('AdBanner', () => {
 
     const host = container.querySelector<HTMLDivElement>('.ad-banner__host')!;
     const slot = container.querySelector<HTMLDivElement>('.ad-banner__slot')!;
-    mockHostHeight(host, 72);
+    mockSize(host, 360, 72);
+    const bannerImage = document.createElement('a');
+    bannerImage.style.cssText =
+      'background-image: url(test.png); width: 100%; height: 72px';
+    mockSize(bannerImage, 360, 72);
+    host.appendChild(bannerImage);
 
     act(() => options.onRender?.());
 
@@ -133,6 +138,60 @@ describe('AdBanner', () => {
 
     expect(slot.dataset.ready).toBeUndefined();
     await waitFor(() => expect(slot.style.maxHeight).toBe('0px'));
+  });
+
+  it.each([
+    [5, 72],
+    [6, 60],
+    [8, 45],
+  ])('показывает iframe %i:1 по его высоте внутри обёртки 5:1', async (_, height) => {
+    const create = vi.fn();
+    window.Ya = { adfoxCode: { create } };
+    const { container } = render(<AdBanner placement="schedule-top" />);
+    const host = container.querySelector<HTMLElement>('.ad-banner__host')!;
+    const slot = container.querySelector<HTMLElement>('.ad-banner__slot')!;
+    mockSize(host, 360, 72);
+
+    act(() => create.mock.calls[0][0].onRender());
+    await waitFor(() => expect(slot.style.maxHeight).toBe('0px'));
+
+    const wrapper = document.createElement('div');
+    const iframe = document.createElement('iframe');
+    mockSize(wrapper, 360, 72);
+    mockSize(iframe, 360, height);
+    wrapper.appendChild(iframe);
+    host.appendChild(wrapper);
+
+    await waitFor(() => expect(slot.style.maxHeight).toBe(`${height}px`));
+    expect(slot.dataset.ready).toBe('true');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('пересчитывает высоту при изменении ширины, сохраняя кнопку закрытия', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const observer = { observe: vi.fn(), disconnect: vi.fn() };
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback);
+        return observer;
+      }
+    });
+
+    window.Ya = { adfoxCode: { create: vi.fn() } };
+    const { container } = render(<AdBanner placement="schedule-top" />);
+    const host = container.querySelector<HTMLElement>('.ad-banner__host')!;
+    const slot = container.querySelector<HTMLElement>('.ad-banner__slot')!;
+    const hostBounds = mockSize(host, 480, 96);
+    const iframe = document.createElement('iframe');
+    const iframeBounds = mockSize(iframe, 480, 80);
+    host.appendChild(iframe);
+    await waitFor(() => expect(slot.style.maxHeight).toBe('80px'));
+
+    hostBounds.mockReturnValue(DOMRect.fromRect({ width: 360, height: 72 }));
+    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 360, height: 60 }));
+    act(() => callbacks[0]([], observer as unknown as ResizeObserver));
+    await waitFor(() => expect(slot.style.maxHeight).toBe('60px'));
+    expect(slot.querySelector('button')).toHaveAccessibleName('Скрыть объявление');
   });
 
   it('сворачивает слот, если iframe увеличился после отрисовки', async () => {
@@ -159,9 +218,9 @@ describe('AdBanner', () => {
     await waitFor(() => expect(host).toHaveAttribute('data-oversized'));
     expect(slot.style.maxHeight).toBe('0px');
 
-    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 320, height: 64 }));
-    iframe.height = '64';
-    await waitFor(() => expect(slot.style.maxHeight).toBe('64px'));
+    iframeBounds.mockReturnValue(DOMRect.fromRect({ width: 320, height: 40 }));
+    iframe.height = '40';
+    await waitFor(() => expect(slot.style.maxHeight).toBe('40px'));
     expect(host).not.toHaveAttribute('data-oversized');
   });
 

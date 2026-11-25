@@ -159,21 +159,29 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
         const bounds = pickedHost.getBoundingClientRect();
         if (bounds.height <= 0) return;
 
-        // Учитываем изменения размеров после onRender, не меняя геометрию
-        // iframe и не читая его документ.
-        const oversized = Array.from(observedElements).some((element) => {
+        // Измеряем внешний прямоугольник iframe, включая его положение
+        // внутри хоста. Высота хоста нужна SDK как доступный максимум.
+        let creativeHeight = 0;
+        let oversized = false;
+        for (const element of creativeElements) {
           const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 &&
-            (rect.right > bounds.right + 0.5 || rect.bottom > bounds.bottom + 0.5);
-        });
+          if (rect.width <= 0 || rect.height <= 0) continue;
+
+          creativeHeight = Math.max(creativeHeight, rect.bottom - bounds.top);
+          oversized ||= rect.left < bounds.left - 0.5 ||
+            rect.top < bounds.top - 0.5 ||
+            rect.right > bounds.right + 0.5 ||
+            rect.bottom > bounds.bottom + 0.5;
+        }
+
         pickedHost.toggleAttribute('data-oversized', oversized);
-        if (oversized) {
+        if (oversized || creativeHeight <= 0) {
           collapseSlot(slot);
           return;
         }
 
         slot.dataset.ready = 'true';
-        slot.style.maxHeight = `${bounds.height}px`;
+        slot.style.maxHeight = `${Math.min(creativeHeight, bounds.height)}px`;
         slot.style.opacity = '1';
       };
 
@@ -182,15 +190,26 @@ export const AdBanner = ({ placement, context, className }: AdBannerProps) => {
       };
 
       const resize = new ResizeObserver(scheduleUpdate);
-      const observedElements = new Set<Element>();
+      const creativeElements: Element[] = [];
       const observeSizes = (): void => {
         resize.disconnect();
         resize.observe(pickedHost);
-        observedElements.clear();
-        for (const element of pickedHost.querySelectorAll(':scope > *, iframe')) {
-          observedElements.add(element);
-          resize.observe(element);
-        }
+        creativeElements.length = 0;
+
+        // Обёртка SDK может занимать все 5:1 при более низком iframe.
+        // Соседние элементы учитываем, поскольку в них может быть маркировка.
+        const observeChildren = (parent: Element): void => {
+          for (const child of parent.children) {
+            resize.observe(child, { box: 'border-box' });
+            if (child.querySelector('iframe')) {
+              observeChildren(child);
+            } else {
+              creativeElements.push(child);
+            }
+          }
+        };
+
+        observeChildren(pickedHost);
         scheduleUpdate();
       };
 

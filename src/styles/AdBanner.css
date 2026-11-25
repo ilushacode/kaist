@@ -1,7 +1,7 @@
 /* AD BANNER (AdFox / РСЯ) */
 
 .ad-banner {
-  /* Пропорция баннера: ширина 5 частей, высота 1 часть. */
+  /* Максимальная высота слота — пятая часть ширины. */
   --ad-banner-aspect: 5 / 1;
 
   flex-shrink: 0;
@@ -77,6 +77,8 @@
     inset 0 -1px color-mix(in srgb, var(--light-font-color) 10%, transparent);
 }
 
+/* Полный размер доступен SDK даже в свёрнутом слоте. Видимую высоту
+   ограничивают max-height слота и эта рамка, в том числе при сужении экрана. */
 .ad-banner__frame {
   position: relative;
   width: 100%;
