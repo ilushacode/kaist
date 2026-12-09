@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from './useStore';
 import { fetchHashes, type AppHashes } from '../api/hash';
 import { fetchSchedule, fetchExams, fetchStudents, type DataResult } from '../api/data';
-import { isCancelError } from '../api/client';
+import { HttpError } from '../api/client';
 import { DATA_DOWNLOAD_TIMEOUT_MS } from '../config';
 import { hasGroupData } from '../utils/groupData';
 
@@ -11,10 +11,31 @@ const HASH_TIMEOUT_MS = 5_000;
 
 type Failure = 'error' | 'timeout';
 type BootstrapStatus = 'loading' | 'ready' | Failure;
-type Result = Failure | null;
+type FailureCode = 'timeout' | 'transport' | 'aborted' | 'invalid_payload' | 'unexpected' | `http_${number}`;
+type FailureRecord = { section: keyof AppHashes | 'hash'; code: FailureCode };
 
-const isTimeout = (error: unknown) =>
-  typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError';
+class InvalidDatasetError extends Error {}
+
+function failureCode(error: unknown): FailureCode {
+  if (error instanceof HttpError) return `http_${error.status}`;
+  if (error instanceof SyntaxError || error instanceof InvalidDatasetError) return 'invalid_payload';
+  if (typeof error === 'object' && error !== null && 'name' in error) {
+    if (error.name === 'TimeoutError') return 'timeout';
+    if (error.name === 'AbortError') return 'aborted';
+    if (error.name === 'TypeError') return 'transport';
+  }
+  return 'unexpected';
+}
+
+function reportFailures(mode: 'blocked' | 'background', failures: FailureRecord[]) {
+  // Не передаём тексты исключений: парсер может включить в них часть ответа.
+  const relevant = mode === 'blocked' ? failures : failures.filter(({ code }) =>
+    code !== 'timeout' && code !== 'transport' && code !== 'aborted'
+  );
+  if (relevant.length > 0) {
+    console.warn(`[kaist-data] ${mode}: ${relevant.map(({ section, code }) => `${section}=${code}`).join(', ')}`);
+  }
+}
 
 export default function useBootstrap(): BootstrapStatus {
   const hydrated = useStore((s) => s._hasHydrated);
@@ -63,14 +84,18 @@ export default function useBootstrap(): BootstrapStatus {
 
       // Хэши нужны только для проверки сохранённых разделов.
       // Скачивание недостающих файлов не ждёт ответа от /api/hash.
+      const background: Promise<FailureRecord | null>[] = [];
+      const required: Promise<FailureRecord | null>[] = [];
       const hashes = haveCache
-        ? fetchHashes({ signal, timeout: HASH_TIMEOUT_MS }).catch((error: unknown) => {
-            if (!isCancelError(error)) console.warn('Bootstrap: /api/hash недоступен.', error);
-            return null;
-          })
-        : Promise.resolve(null);
+        ? fetchHashes({ signal, timeout: HASH_TIMEOUT_MS }).then(
+            (value) => ({ value, failure: null }),
+            (error: unknown) => ({
+              value: null,
+              failure: { section: 'hash', code: failureCode(error) } satisfies FailureRecord,
+            }),
+          )
+        : Promise.resolve({ value: null, failure: null });
 
-      const required: Promise<Result>[] = [];
       const update = <T>(
         section: keyof AppHashes,
         cached: boolean,
@@ -80,29 +105,28 @@ export default function useBootstrap(): BootstrapStatus {
         setLoading: (value: boolean) => void,
         setError: (value: boolean) => void,
       ) => {
-        const task = async (): Promise<Result> => {
+        const task = async (): Promise<FailureRecord | null> => {
           try {
-            const serverHash = cached ? (await hashes)?.[section] : null;
+            const serverHash = cached ? (await hashes).value?.[section] : null;
             if (signal.aborted || (cached && (!serverHash || serverHash === localHash))) return null;
 
             const data = await fetchData({ signal, timeout: DATA_DOWNLOAD_TIMEOUT_MS });
             if (signal.aborted) return null;
-            if (!hasGroupData(data.groups)) throw new Error('Empty or invalid data');
+            if (!hasGroupData(data.groups)) throw new InvalidDatasetError();
 
             // Уже открытые данные не меняем; отсутствующий раздел можно показать сразу.
             save({ ...data, contentHash: data.contentHash ?? serverHash ?? null }, cached);
             return null;
           } catch (error) {
             if (signal.aborted) return null;
-            console.warn(`Bootstrap: /data/${section} недоступен.`, error);
             if (!cached) setError(true);
-            return isTimeout(error) ? 'timeout' : 'error';
+            return { section, code: failureCode(error) };
           } finally {
             if (!signal.aborted && !cached) setLoading(false);
           }
         };
         const work = task();
-        if (!cached) required.push(work);
+        (cached ? background : required).push(work);
       };
 
       update('schedule', scheduleCached, s.scheduleHash, fetchSchedule,
@@ -112,16 +136,23 @@ export default function useBootstrap(): BootstrapStatus {
       update('students', studentsCached, s.studentsHash, fetchStudents,
         s.setStudentsCache, s.setStudentsLoading, s.setStudentsError);
 
-      // Фоновые обновления не удерживают лоадер и не откладывают сообщение об ошибке.
-      const results = await Promise.all(required);
+      // Ошибки того, что не мешает входу, не откладывают экран ошибки.
+      const collect = (results: (FailureRecord | null)[]) =>
+        results.filter((result): result is FailureRecord => result !== null);
+      void Promise.all([hashes.then(({ failure }) => failure), ...background]).then((results) => {
+        if (!signal.aborted) reportFailures('background', collect(results));
+      });
+
+      const failures = collect(await Promise.all(required));
       if (!signal.aborted) {
-        setFinished({ retry, failure: results.includes('timeout') ? 'timeout' : 'error' });
+        reportFailures('blocked', failures);
+        setFinished({ retry, failure: failures.some(({ code }) => code === 'timeout') ? 'timeout' : 'error' });
       }
     }
 
     void run().catch((error: unknown) => {
       if (!signal.aborted) {
-        console.warn('Bootstrap: не удалось подготовить данные.', error);
+        console.warn(`[kaist-data] blocked: bootstrap=${failureCode(error)}`);
         setFinished({ retry, failure: 'error' });
       }
     });

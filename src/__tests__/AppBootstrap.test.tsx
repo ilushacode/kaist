@@ -284,3 +284,50 @@ describe('Предзагрузка данных КАИСТ', () => {
     expect(localforage.setItem).not.toHaveBeenCalled();
   });
 });
+
+describe('Диагностика загрузки КАИСТ', () => {
+  const logged = () => vi.mocked(console.warn).mock.calls.filter(
+    ([message]) => typeof message === 'string' && message.startsWith('[kaist-data]'),
+  );
+  const warmCache = () => {
+    useStore.setState({ groups: ['3439'], selectedGroup: '3439' });
+    vi.mocked(localforage.getItem).mockImplementation(async () => ({
+      groups: { '3439': [] }, contentHash: 'old', updatedAt: null,
+    }));
+  };
+
+  it('объединяет сбои входа в одно сообщение без сырого ответа', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/schedule')) throw new TypeError('arbitrary transport detail');
+      if (url.endsWith('/exams')) return json({}, 503);
+      return new Response('private-invalid-data');
+    });
+    open();
+    await screen.findByRole('heading', { name: 'Данные не загрузились' });
+    expect(logged()).toEqual([[
+      '[kaist-data] blocked: schedule=transport, exams=http_503, students=invalid_payload',
+    ]]);
+  });
+
+  it('не сообщает в Monium о сетевом сбое проверки хэшей с полным кэшем', async () => {
+    warmCache();
+    fetchMock.mockRejectedValue(new TypeError('Load failed'));
+    open('/exams');
+    await screen.findByText('Экзаменов пока нет');
+    expect(logged()).toEqual([]);
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('/data/'))).toHaveLength(0);
+  });
+
+  it('не смешивает фоновую ошибку ответа сервера с блокировкой входа', async () => {
+    warmCache();
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/api/hash')) return json({ hashes: { schedule: 'new', exams: 'new' } });
+      if (url.endsWith('/schedule')) throw new TypeError('Load failed');
+      return json({}, 503);
+    });
+    open('/exams');
+    await screen.findByText('Экзаменов пока нет');
+    expect(logged()).toEqual([['[kaist-data] background: exams=http_503']]);
+    expect(useStore.getState().examsError).toBe(false);
+  });
+});

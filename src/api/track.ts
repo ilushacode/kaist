@@ -41,8 +41,7 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
 
   const url = `${API_BASE}${TRACK_PATH}`;
 
-  // Видимый след в консоли — чтобы понимать, что функция вызывается.
-  console.debug('[track] POST', url, payload);
+  console.debug('[track] POST');
 
   const controller =
     typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -60,19 +59,16 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
       signal: controller?.signal,
     })
       .then((res) => {
-        console.debug('[track] response', res.status);
+        if (res.ok) console.debug('[track] response', res.status);
+        else console.warn(`[track] HTTP ${res.status}`);
         // Тело не нужно — освобождаем ресурсы.
         if (res.body) {
           res.body.cancel?.().catch(() => {});
         }
       })
-      .catch((err) => {
-        // Не AbortError показываем явно — это реальная проблема (CORS, DNS, 4xx).
-        if (err?.name === 'AbortError') {
-          console.debug('[track] aborted (timeout)');
-        } else {
-          console.warn('[track] request failed', err);
-        }
+      .catch(() => {
+        // Отправка статистики не мешает пользователю; сеть может быть недоступна.
+        console.debug('[track] transport unavailable');
       })
       .finally(() => {
         if (timer) clearTimeout(timer);
