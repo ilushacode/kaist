@@ -9,7 +9,6 @@ import { DataLoadError } from './components/DataLoadError';
 import { HelloComponent } from './components/HelloComponent';
 import useBootstrap from './hooks/useBootstrap';
 import { useStore } from './hooks/useStore';
-import { MIN_LOADER_MS } from './config';
 import { SchedulePage } from './pages/SchedulePage';
 import { StudentsPage } from './pages/StudentsPage';
 import { TeachersPage } from './pages/TeachersPage';
@@ -48,7 +47,6 @@ function App() {
 
   const location = useLocation();
   const [selectedDate, setSelectedDate] = useState<Date>(today);
-  const [minTimePassed, setMinTimePassed] = useState(false);
   const [helloPassed, setHelloPassed] = useState(false);
 
   // ── Проверка совместимости браузера ──
@@ -79,7 +77,10 @@ function App() {
   const groups = useStore((s) => s.groups);
   const selectedGroup = useStore((s) => s.selectedGroup);
   const retryBootstrap = useStore((s) => s.retryBootstrap);
-  const hasDataError = useStore((s) => s.scheduleError || s.examsError || s.studentsError);
+  const dataUnavailable = useStore((s) =>
+    s.scheduleError || s.examsError || s.studentsError ||
+    s.scheduleLoading || s.examsLoading || s.studentsLoading
+  );
   const bootstrapStatus = useBootstrap();
 
   const prevGroupRef = useRef(selectedGroup);
@@ -89,11 +90,6 @@ function App() {
       setSelectedDate(today);
     }
   }, [selectedGroup, today]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setMinTimePassed(true), MIN_LOADER_MS);
-    return () => clearTimeout(timer);
-  }, []);
 
   const { start: semesterStart, end: semesterEnd } = useMemo(
     () => getSemesterRange(today),
@@ -115,7 +111,7 @@ function App() {
     setSelectedDate(shiftDate(currentMonday, 7));
   };
 
-  if (!minTimePassed || !supportChecked || !hasHydrated) {
+  if (!supportChecked || !hasHydrated) {
     return <LoaderScreen />;
   }
 
@@ -129,11 +125,11 @@ function App() {
 
   if (bootstrapStatus === 'loading') return <LoaderScreen />;
 
-  if (bootstrapStatus === 'error') {
+  if (bootstrapStatus === 'error' || bootstrapStatus === 'timeout') {
     return (
       <main className="container">
         <DataLoadError
-          title="Данные не загрузились"
+          title={bootstrapStatus === 'timeout' ? 'Загрузка заняла слишком много времени' : 'Данные не загрузились'}
           onRetry={retryBootstrap}
         />
       </main>
@@ -178,7 +174,7 @@ function App() {
         </Routes>
       </AnimatePresence>
 
-      {!hasDataError && <InstallBanner />}
+      {!dataUnavailable && <InstallBanner />}
     </div>
   );
 }

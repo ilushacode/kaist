@@ -21,6 +21,10 @@ const SCHEDULE_CACHE_KEY = 'kaist-schedule-cache';
 const EXAMS_CACHE_KEY = 'kaist-exams-cache';
 const STUDENTS_CACHE_KEY = 'kaist-students-cache';
 
+// Новый слот: фоновая запись не меняет снимок, уже открытый в памяти.
+const nextCacheKey = (legacyKey: string) => `${legacyKey}-next-v1`;
+
+
 const INSTALL_BANNER_DISMISS_KEY = 'install-banner-dismissed-until';
 const INSTALL_BANNER_INSTALLED_KEY = 'install-banner-installed';
 
@@ -104,6 +108,16 @@ const indexedDBAdapter = {
   },
 };
 
+// Если новый снимок есть, старый большой файл даже не читаем.
+async function readDatasetCache<T extends { groups: unknown }>(
+  key: string, signal?: AbortSignal
+): Promise<T | null> {
+  const next = await indexedDBAdapter.getItem<T>(nextCacheKey(key));
+  if (signal?.aborted) return null;
+  if (next && hasGroupData(next.groups)) return next;
+  return indexedDBAdapter.getItem<T>(key);
+}
+
 const sanitizeGroup = (raw: unknown): string =>
   String(raw ?? '').replace(/\D/g, '').slice(0, 4);
 
@@ -143,9 +157,9 @@ export interface StoreState {
   selectGroup: (number: string) => void;
   setSingleGroup: (number: string) => void;
 
-  setScheduleCache: (payload: ScheduleCache) => void;
-  setExamsCache: (payload: ExamsCache) => void;
-  setStudentsCache: (payload: StudentsCache) => void;
+  setScheduleCache: (payload: ScheduleCache, stageOnly?: boolean) => void;
+  setExamsCache: (payload: ExamsCache, stageOnly?: boolean) => void;
+  setStudentsCache: (payload: StudentsCache, stageOnly?: boolean) => void;
 
   loadHeavyCache: (signal?: AbortSignal) => Promise<void>;
 
@@ -253,45 +267,45 @@ export const useStore = create<StoreState>()(
         set({ groups: [normalized], selectedGroup: normalized });
       },
 
-      setScheduleCache: ({ groups, contentHash, updatedAt }) => {
-        set({
+      setScheduleCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
+        if (!stageOnly) set({
           scheduleGroups: groups ?? {},
           scheduleHash: contentHash ?? null,
           scheduleUpdatedAt: updatedAt ?? null,
           scheduleError: false,
           scheduleLoading: false,
         });
-        void indexedDBAdapter.setItem(SCHEDULE_CACHE_KEY, {
+        void indexedDBAdapter.setItem(nextCacheKey(SCHEDULE_CACHE_KEY), {
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
         });
       },
 
-      setExamsCache: ({ groups, contentHash, updatedAt }) => {
-        set({
+      setExamsCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
+        if (!stageOnly) set({
           examsGroups: groups ?? {},
           examsHash: contentHash ?? null,
           examsUpdatedAt: updatedAt ?? null,
           examsError: false,
           examsLoading: false,
         });
-        void indexedDBAdapter.setItem(EXAMS_CACHE_KEY, {
+        void indexedDBAdapter.setItem(nextCacheKey(EXAMS_CACHE_KEY), {
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
         });
       },
 
-      setStudentsCache: ({ groups, contentHash, updatedAt }) => {
-        set({
+      setStudentsCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
+        if (!stageOnly) set({
           studentsGroups: groups ?? {},
           studentsHash: contentHash ?? null,
           studentsUpdatedAt: updatedAt ?? null,
           studentsError: false,
           studentsLoading: false,
         });
-        void indexedDBAdapter.setItem(STUDENTS_CACHE_KEY, {
+        void indexedDBAdapter.setItem(nextCacheKey(STUDENTS_CACHE_KEY), {
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
@@ -300,9 +314,9 @@ export const useStore = create<StoreState>()(
 
       loadHeavyCache: async (signal) => {
         const [schedule, exams, students] = await Promise.all([
-          indexedDBAdapter.getItem<ScheduleCache>(SCHEDULE_CACHE_KEY),
-          indexedDBAdapter.getItem<ExamsCache>(EXAMS_CACHE_KEY),
-          indexedDBAdapter.getItem<StudentsCache>(STUDENTS_CACHE_KEY),
+          readDatasetCache<ScheduleCache>(SCHEDULE_CACHE_KEY, signal),
+          readDatasetCache<ExamsCache>(EXAMS_CACHE_KEY, signal),
+          readDatasetCache<StudentsCache>(STUDENTS_CACHE_KEY, signal),
         ]);
 
         if (signal?.aborted) return;
@@ -373,8 +387,11 @@ export const useStore = create<StoreState>()(
 
         await Promise.all([
           indexedDBAdapter.removeItem(SCHEDULE_CACHE_KEY),
+          indexedDBAdapter.removeItem(nextCacheKey(SCHEDULE_CACHE_KEY)),
           indexedDBAdapter.removeItem(EXAMS_CACHE_KEY),
+          indexedDBAdapter.removeItem(nextCacheKey(EXAMS_CACHE_KEY)),
           indexedDBAdapter.removeItem(STUDENTS_CACHE_KEY),
+          indexedDBAdapter.removeItem(nextCacheKey(STUDENTS_CACHE_KEY)),
           indexedDBAdapter.removeItem(STORAGE_KEY),
         ]);
 
