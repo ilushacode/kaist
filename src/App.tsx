@@ -79,6 +79,7 @@ function App() {
   const groups = useStore((s) => s.groups);
   const selectedGroup = useStore((s) => s.selectedGroup);
   const retryBootstrap = useStore((s) => s.retryBootstrap);
+  const hasDataError = useStore((s) => s.scheduleError || s.examsError || s.studentsError);
   const bootstrapStatus = useBootstrap();
 
   const prevGroupRef = useRef(selectedGroup);
@@ -132,8 +133,7 @@ function App() {
     return (
       <main className="container">
         <DataLoadError
-          title="Не удалось загрузить данные КАИСТ"
-          description="Чтобы открыть приложение, нужно загрузить расписание, экзамены и список студентов."
+          title="Не удалось загрузить данные"
           onRetry={retryBootstrap}
         />
       </main>
@@ -178,7 +178,7 @@ function App() {
         </Routes>
       </AnimatePresence>
 
-      <InstallBanner />
+      {!hasDataError && <InstallBanner />}
     </div>
   );
 }

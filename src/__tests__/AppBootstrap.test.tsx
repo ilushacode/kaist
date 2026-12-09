@@ -59,10 +59,10 @@ describe('Вход в КАИСТ', () => {
 
       open();
       expect(screen.queryByText('Привет!')).not.toBeInTheDocument();
-      await screen.findByRole('heading', { name: 'Не удалось загрузить данные КАИСТ' }, { timeout: 2500 });
+      await screen.findByRole('heading', { name: 'Не удалось загрузить данные' }, { timeout: 2500 });
       expect(screen.queryByPlaceholderText('Номер группы')).not.toBeInTheDocument();
-      expect(screen.getByText('Выключить VPN, если он включён.')).toBeVisible();
-      expect(screen.getByText(/Подключиться к другой сети/)).toBeVisible();
+      expect(screen.getByText(/Отключите VPN или попробуйте другую сеть/)).toBeVisible();
+      expect(screen.queryByText('Установите приложение')).not.toBeInTheDocument();
 
       fail = false;
       fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
@@ -96,6 +96,26 @@ describe('Вход в КАИСТ', () => {
     expect(screen.queryByText('Экзаменов пока нет')).not.toBeInTheDocument();
     await act(async () => { finishStudents(json(valid.students)); });
     expect(await screen.findByText('Экзаменов пока нет')).toBeVisible();
+  });
+
+  it('не показывает плашку установки поверх ошибки и возвращает её после повтора', async () => {
+    useStore.setState({ groups: ['3439'], selectedGroup: '3439' });
+    vi.mocked(localforage.getItem).mockImplementation(async () => ({
+      groups: { '3439': [] },
+      contentHash: 'cached',
+      updatedAt: null,
+    }));
+    fetchMock.mockResolvedValue(json({ hashes: {} }));
+    open('/exams');
+
+    await screen.findByText('Установите приложение', {}, { timeout: 2500 });
+    act(() => useStore.setState({ examsError: true }));
+    expect(screen.getByRole('heading', { name: 'Не удалось загрузить экзамены' })).toBeVisible();
+    expect(screen.queryByText('Установите приложение')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Экзаменов пока нет')).toBeVisible();
+    expect(await screen.findByText('Установите приложение')).toBeInTheDocument();
   });
 
   it('открывает сохранённый раздел с полным кэшем даже без интернета', async () => {
