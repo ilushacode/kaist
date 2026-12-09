@@ -122,7 +122,7 @@ function App() {
   if (supportIssues && supportIssues.length > 0) {
     return (
       <div className="container theme_light">
-        <UnsupportedBrowserScreen issues={supportIssues} />
+        <UnsupportedBrowserScreen />
       </div>
     );
   }
@@ -133,7 +133,7 @@ function App() {
     return (
       <main className="container">
         <DataLoadError
-          title="Не удалось загрузить данные"
+          title="Данные не загрузились"
           onRetry={retryBootstrap}
         />
       </main>

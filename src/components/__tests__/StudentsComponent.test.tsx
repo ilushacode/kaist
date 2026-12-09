@@ -44,7 +44,7 @@ describe('StudentsComponent', () => {
   it('показывает ошибку при studentsError', () => {
     const { retryBootstrap } = mockStore({ studentsError: true });
     render(<StudentsComponent />);
-    expect(screen.getByText('Не удалось загрузить список одногруппников')).toBeInTheDocument();
+    expect(screen.getByText('Список группы не загрузился')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });

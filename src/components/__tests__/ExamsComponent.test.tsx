@@ -55,7 +55,7 @@ describe('ExamsComponent', () => {
   it('показывает ошибку при examsError и пустых данных', () => {
     const { retryBootstrap } = mockStore({ examsError: true });
     renderWithProviders();
-    expect(screen.getByText('Не удалось загрузить экзамены')).toBeInTheDocument();
+    expect(screen.getByText('Экзамены не загрузились')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });

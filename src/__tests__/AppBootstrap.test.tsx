@@ -59,9 +59,9 @@ describe('Вход в КАИСТ', () => {
 
       open();
       expect(screen.queryByText('Привет!')).not.toBeInTheDocument();
-      await screen.findByRole('heading', { name: 'Не удалось загрузить данные' }, { timeout: 2500 });
+      await screen.findByRole('heading', { name: 'Данные не загрузились' }, { timeout: 2500 });
       expect(screen.queryByPlaceholderText('Номер группы')).not.toBeInTheDocument();
-      expect(screen.getByText(/Отключите VPN или попробуйте другую сеть/)).toBeVisible();
+      expect(screen.getByText(/Попробуйте без VPN или в другой сети/)).toBeVisible();
       expect(screen.queryByText('Установите приложение')).not.toBeInTheDocument();
 
       fail = false;
@@ -110,7 +110,7 @@ describe('Вход в КАИСТ', () => {
 
     await screen.findByText('Установите приложение', {}, { timeout: 2500 });
     act(() => useStore.setState({ examsError: true }));
-    expect(screen.getByRole('heading', { name: 'Не удалось загрузить экзамены' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Экзамены не загрузились' })).toBeVisible();
     expect(screen.queryByText('Установите приложение')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));

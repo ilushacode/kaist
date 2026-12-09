@@ -49,7 +49,7 @@ describe('TeachersComponent', () => {
   it('объясняет ошибку загрузки и позволяет повторить запрос', () => {
     const { retryBootstrap } = mockStore({ scheduleError: true });
     renderWithProviders();
-    expect(screen.getByText('Не удалось загрузить список преподавателей')).toBeInTheDocument();
+    expect(screen.getByText('Список преподавателей не загрузился')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });

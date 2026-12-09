@@ -153,7 +153,7 @@ export const StudentsComponent = () => {
 
   if (studentsError && currentGroupStudents.length === 0) {
     return (
-      <DataLoadError title="Не удалось загрузить список одногруппников" onRetry={retryBootstrap} />
+      <DataLoadError title="Список группы не загрузился" onRetry={retryBootstrap} />
     );
   }
 

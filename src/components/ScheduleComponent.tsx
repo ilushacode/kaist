@@ -141,7 +141,7 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
 
     if (scheduleError && lessons.length === 0) {
       return (
-        <DataLoadError title="Не удалось загрузить расписание" onRetry={retryBootstrap} />
+        <DataLoadError title="Расписание не загрузилось" onRetry={retryBootstrap} />
       );
     }
 

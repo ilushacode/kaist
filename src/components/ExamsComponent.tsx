@@ -34,7 +34,7 @@ export const ExamsComponent = () => {
 
   if (examsError && exams.length === 0) {
     return (
-      <DataLoadError title="Не удалось загрузить экзамены" onRetry={retryBootstrap} />
+      <DataLoadError title="Экзамены не загрузились" onRetry={retryBootstrap} />
     );
   }
 

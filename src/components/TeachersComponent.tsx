@@ -83,7 +83,7 @@ export const TeachersComponent = () => {
 
   if (scheduleError && teachers.length === 0) {
     return (
-      <DataLoadError title="Не удалось загрузить список преподавателей" onRetry={retryBootstrap} />
+      <DataLoadError title="Список преподавателей не загрузился" onRetry={retryBootstrap} />
     );
   }
 

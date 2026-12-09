@@ -24,7 +24,7 @@ describe('ScheduleComponent', () => {
     mockStore(true);
     render(<ScheduleComponent selectedDate={selectedDate} />);
 
-    expect(screen.getByText('Не удалось загрузить расписание')).toBeInTheDocument();
+    expect(screen.getByText('Расписание не загрузилось')).toBeInTheDocument();
     expect(screen.queryByText('Сегодня нет пар')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(retryBootstrap).toHaveBeenCalledTimes(1);
