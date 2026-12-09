@@ -13,6 +13,7 @@ import { formatDM, getLessonGaps, shiftDate } from '../utils/date';
 import { EMPTY_SUBTITLES } from '../content/emptySubtitles';
 import { slideVariants, slideTransition } from '../animations/variants';
 import Loader from './LoaderComponent';
+import { DataLoadError } from './DataLoadError';
 import type { Direction, Lesson } from '../types';
 import '../styles/Schedule.css';
 
@@ -140,11 +141,7 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
 
     if (scheduleError && lessons.length === 0) {
       return (
-        <ScheduleEmpty
-          title="Не удалось загрузить расписание"
-          subtitle="Проверьте соединение или попробуйте позже"
-          onRetry={retryBootstrap}
-        />
+        <DataLoadError title="Не удалось загрузить расписание" onRetry={retryBootstrap} />
       );
     }
 

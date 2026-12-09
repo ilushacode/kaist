@@ -5,6 +5,7 @@ import './App.css';
 import { LoaderScreen } from './screens/LoaderScreen';
 import { UnsupportedBrowserScreen } from './screens/UnsupportedBrowserScreen';
 import { SetGroupComponent } from './components/SetGroupComponent';
+import { DataLoadError } from './components/DataLoadError';
 import { HelloComponent } from './components/HelloComponent';
 import useBootstrap from './hooks/useBootstrap';
 import { useStore } from './hooks/useStore';
@@ -77,7 +78,8 @@ function App() {
   const hasHydrated = useStore((s) => s._hasHydrated);
   const groups = useStore((s) => s.groups);
   const selectedGroup = useStore((s) => s.selectedGroup);
-  const ready = useBootstrap();
+  const retryBootstrap = useStore((s) => s.retryBootstrap);
+  const bootstrapStatus = useBootstrap();
 
   const prevGroupRef = useRef(selectedGroup);
   useEffect(() => {
@@ -112,7 +114,7 @@ function App() {
     setSelectedDate(shiftDate(currentMonday, 7));
   };
 
-  if (!minTimePassed || !supportChecked || !hasHydrated || !ready) {
+  if (!minTimePassed || !supportChecked || !hasHydrated) {
     return <LoaderScreen />;
   }
 
@@ -121,6 +123,20 @@ function App() {
       <div className="container theme_light">
         <UnsupportedBrowserScreen issues={supportIssues} />
       </div>
+    );
+  }
+
+  if (bootstrapStatus === 'loading') return <LoaderScreen />;
+
+  if (bootstrapStatus === 'error') {
+    return (
+      <main className="container">
+        <DataLoadError
+          title="Не удалось загрузить данные КАИСТ"
+          description="Чтобы открыть приложение, нужно загрузить расписание, экзамены и список студентов."
+          onRetry={retryBootstrap}
+        />
+      </main>
     );
   }
 

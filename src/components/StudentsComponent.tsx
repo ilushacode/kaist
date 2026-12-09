@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Star, Users } from 'lucide-react';
 import { useStore } from '../hooks/useStore';
 import Loader from './LoaderComponent';
-import { usePrefetchImage } from '../hooks/usePrefetchImage';
+import { DataLoadError } from './DataLoadError';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { SearchToolbar } from './SearchToolbar';
 import { AdBanner } from './AdBanner';
@@ -16,7 +16,6 @@ import type { StudentEntry } from '../types';
 import '../styles/Students.css';
 import '../styles/SearchToolbar.css';
 
-const ERROR_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.webp`;
 const MAX_SEARCH_RESULTS = 100;
 
 /** Пружинка для смены иконки Copy ⇄ Check. */
@@ -84,8 +83,6 @@ export const StudentsComponent = () => {
   const [query, setQuery] = useState('');
   const [copiedStudentKey, setCopiedStudentKey] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
-
-  usePrefetchImage(ERROR_IMAGE_SRC);
 
   const currentGroupStudents = useMemo<StudentEntry[]>(() => {
     if (!selectedGroup) return [];
@@ -156,23 +153,7 @@ export const StudentsComponent = () => {
 
   if (studentsError && currentGroupStudents.length === 0) {
     return (
-      <div className="students__centred">
-        <img
-          src={ERROR_IMAGE_SRC}
-          alt="Гусь спит"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          className="schedule__empty-image"
-        />
-        <p className="schedule__empty-title">Произошла ошибка</p>
-        <p className="schedule__empty-subtitle">
-          Проверьте соединение или попробуйте позже
-        </p>
-        <button type="button" className="teachers__retry" onClick={retryBootstrap}>
-          Повторить
-        </button>
-      </div>
+      <DataLoadError title="Не удалось загрузить список одногруппников" onRetry={retryBootstrap} />
     );
   }
 

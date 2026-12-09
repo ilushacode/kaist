@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { ExamsComponent } from '../ExamsComponent';
 import { useStore } from '../../hooks/useStore';
 import { ModalProvider } from '../../providers/ModalProvider';
@@ -53,9 +53,11 @@ describe('ExamsComponent', () => {
   });
 
   it('показывает ошибку при examsError и пустых данных', () => {
-    mockStore({ examsError: true });
+    const { retryBootstrap } = mockStore({ examsError: true });
     renderWithProviders();
-    expect(screen.getByText('Произошла ошибка')).toBeInTheDocument();
+    expect(screen.getByText('Не удалось загрузить экзамены')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });
 
   it('показывает "Экзаменов пока нет", если данных нет и ошибки нет', () => {

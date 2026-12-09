@@ -20,8 +20,9 @@ const createController = (
     () => controller.abort(new DOMException('timeout', 'TimeoutError')),
     timeout
   );
-  const abort = () => controller.abort();
-  signal?.addEventListener('abort', abort);
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
 
   return {
     controller,
@@ -39,6 +40,7 @@ export const fetchJson = async <T = unknown>(
 ): Promise<T> => {
   const { controller, cleanup } = createController(signal, timeout);
   try {
+    if (controller.signal.aborted) throw controller.signal.reason;
     const response = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',
@@ -97,6 +99,7 @@ export const fetchGzipJson = async <T = unknown>(
 ): Promise<T> => {
   const { controller, cleanup } = createController(signal, timeout);
   try {
+    if (controller.signal.aborted) throw controller.signal.reason;
     const response = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',

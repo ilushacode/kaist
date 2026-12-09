@@ -9,13 +9,11 @@ const COOLDOWN_MS = 3000;
 interface ScheduleEmptyProps {
   title: string;
   subtitle: string;
-  onRetry?: () => void;
 }
 
 export const ScheduleEmpty = memo(function ScheduleEmpty({
   title,
   subtitle,
-  onRetry,
 }: ScheduleEmptyProps) {
   const [isAwake, setIsAwake] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -31,7 +29,6 @@ export const ScheduleEmpty = memo(function ScheduleEmpty({
   }, []);
 
   const handleGooseClick = () => {
-    if (onRetry) return;
     if (isLocked || isAwake) return;
 
     setIsAwake(true);
@@ -47,26 +44,6 @@ export const ScheduleEmpty = memo(function ScheduleEmpty({
       setIsLocked(false);
     }, AWAKE_DURATION_MS + COOLDOWN_MS);
   };
-
-  if (onRetry) {
-    return (
-      <div className="schedule--centered">
-        <img
-          src={SLEEP_IMAGE_SRC}
-          alt="Гусь спит"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          className="schedule__empty-image"
-        />
-        <p className="schedule__empty-title">{title}</p>
-        <p className="schedule__empty-subtitle">{subtitle}</p>
-        <button type="button" className="schedule__retry" onClick={onRetry}>
-          Повторить
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="schedule-empty">

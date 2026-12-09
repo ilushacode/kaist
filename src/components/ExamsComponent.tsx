@@ -3,12 +3,12 @@ import { useStore } from '../hooks/useStore';
 import { getExamsForGroup } from '../utils/exams';
 import { usePrefetchImage } from '../hooks/usePrefetchImage';
 import Loader from './LoaderComponent';
+import { DataLoadError } from './DataLoadError';
 import { ExamCard } from './exams/ExamCard';
 import { ExamEmpty } from './exams/ExamEmpty';
 import '../styles/Exams.css';
 
 const EMPTY_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_sleep.webp`;
-const ERROR_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.webp`;
 
 export const ExamsComponent = () => {
   const selectedGroup = useStore((s) => s.selectedGroup);
@@ -18,7 +18,6 @@ export const ExamsComponent = () => {
   const retryBootstrap = useStore((s) => s.retryBootstrap);
 
   usePrefetchImage(EMPTY_IMAGE_SRC);
-  usePrefetchImage(ERROR_IMAGE_SRC);
 
   const exams = useMemo(
     () => getExamsForGroup(examsGroups, selectedGroup),
@@ -35,12 +34,7 @@ export const ExamsComponent = () => {
 
   if (examsError && exams.length === 0) {
     return (
-      <ExamEmpty
-        title="Произошла ошибка"
-        subtitle="Проверьте соединение или попробуйте позже"
-        imageSrc={ERROR_IMAGE_SRC}
-        onRetry={retryBootstrap}
-      />
+      <DataLoadError title="Не удалось загрузить экзамены" onRetry={retryBootstrap} />
     );
   }
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import localforage from 'localforage';
+import { hasGroupData } from '../utils/groupData';
 import type {
   GroupExamRaw,
   GroupScheduleLesson,
@@ -146,7 +147,7 @@ export interface StoreState {
   setExamsCache: (payload: ExamsCache) => void;
   setStudentsCache: (payload: StudentsCache) => void;
 
-  loadHeavyCache: () => Promise<void>;
+  loadHeavyCache: (signal?: AbortSignal) => Promise<void>;
 
   setScheduleLoading: (value: boolean) => void;
   setScheduleError: (value: boolean) => void;
@@ -297,23 +298,28 @@ export const useStore = create<StoreState>()(
         });
       },
 
-      loadHeavyCache: async () => {
+      loadHeavyCache: async (signal) => {
         const [schedule, exams, students] = await Promise.all([
           indexedDBAdapter.getItem<ScheduleCache>(SCHEDULE_CACHE_KEY),
           indexedDBAdapter.getItem<ExamsCache>(EXAMS_CACHE_KEY),
           indexedDBAdapter.getItem<StudentsCache>(STUDENTS_CACHE_KEY),
         ]);
 
+        if (signal?.aborted) return;
+        // Повторная загрузка не должна подменять уже полученные данные старым кэшем.
         set((state) => ({
-          scheduleGroups: schedule?.groups ?? state.scheduleGroups,
-          scheduleHash: schedule?.contentHash ?? state.scheduleHash,
-          scheduleUpdatedAt: schedule?.updatedAt ?? state.scheduleUpdatedAt,
-          examsGroups: exams?.groups ?? state.examsGroups,
-          examsHash: exams?.contentHash ?? state.examsHash,
-          examsUpdatedAt: exams?.updatedAt ?? state.examsUpdatedAt,
-          studentsGroups: students?.groups ?? state.studentsGroups,
-          studentsHash: students?.contentHash ?? state.studentsHash,
-          studentsUpdatedAt: students?.updatedAt ?? state.studentsUpdatedAt,
+          ...(!hasGroupData(state.scheduleGroups) && schedule && hasGroupData(schedule.groups)
+            ? { scheduleGroups: schedule.groups, scheduleHash: schedule.contentHash,
+                scheduleUpdatedAt: schedule.updatedAt, scheduleError: false, scheduleLoading: false }
+            : {}),
+          ...(!hasGroupData(state.examsGroups) && exams && hasGroupData(exams.groups)
+            ? { examsGroups: exams.groups, examsHash: exams.contentHash,
+                examsUpdatedAt: exams.updatedAt, examsError: false, examsLoading: false }
+            : {}),
+          ...(!hasGroupData(state.studentsGroups) && students && hasGroupData(students.groups)
+            ? { studentsGroups: students.groups, studentsHash: students.contentHash,
+                studentsUpdatedAt: students.updatedAt, studentsError: false, studentsLoading: false }
+            : {}),
         }));
       },
 

@@ -6,7 +6,7 @@ import { usePrefetchImage } from '../hooks/usePrefetchImage';
 import { TELEGRAM_CHANNEL } from '../config';
 import '../styles/UnsupportedBrowser.css';
 
-const ERROR_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.png`;
+const ERROR_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.webp`;
 
 const SPRING = { type: 'spring', stiffness: 500, damping: 38, mass: 0.6 } as const;
 const CASCADE_START = 0.05;
@@ -24,11 +24,11 @@ interface UnsupportedBrowserScreenProps {
 
 const ISSUE_LABELS: Record<SupportIssue, string> = {
   indexeddb: 'Не удаётся сохранить данные на устройстве',
-  localstorage: 'Браузер запрещает локальное хранилище',
+  localstorage: 'Браузер не даёт сохранить настройки',
   serviceworker: 'Фоновые функции недоступны',
   cachestorage: 'Кэш браузера недоступен',
-  fetch: 'Сетевые запросы заблокированы',
-  quota: 'На устройстве нет места для данных',
+  fetch: 'Браузер не может загружать данные',
+  quota: 'Браузер не выделил место для данных',
 };
 
 const SUPPORT_URL = `https://t.me/${TELEGRAM_CHANNEL}?direct`;
@@ -62,12 +62,12 @@ export const UnsupportedBrowserScreen = ({
       </motion.div>
 
       <motion.h1 className="unsupported__title" {...cascade(1)}>
-        Браузер не поддерживается
+        Не удалось открыть КАИСТ
       </motion.h1>
 
       <motion.p className="unsupported__subtitle" {...cascade(2)}>
-        Приложение не сможет корректно работать в этом браузере.
-        Попробуйте открыть его в Chrome или Safari.
+        Некоторые функции браузера сейчас недоступны.
+        Попробуйте открыть КАИСТ в обычной вкладке Chrome или Safari.
       </motion.p>
 
       {isBrave && (

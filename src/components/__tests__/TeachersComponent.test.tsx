@@ -32,6 +32,7 @@ function mockStore(overrides: Partial<MockState> = {}) {
   };
   mockedUseStore.mockImplementation(((selector: (s: MockState) => unknown) =>
     selector(state)) as never);
+  return state;
 }
 
 function renderWithProviders() {
@@ -44,6 +45,14 @@ function renderWithProviders() {
 
 describe('TeachersComponent', () => {
   afterEach(() => vi.clearAllMocks());
+
+  it('объясняет ошибку загрузки и позволяет повторить запрос', () => {
+    const { retryBootstrap } = mockStore({ scheduleError: true });
+    renderWithProviders();
+    expect(screen.getByText('Не удалось загрузить список преподавателей')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(retryBootstrap).toHaveBeenCalledTimes(1);
+  });
 
   it('рендерит тулбар с подписью «В группе …»', () => {
     mockStore({

@@ -104,7 +104,7 @@ export const SetGroupComponent = () => {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.12 }}
               >
-                Ничего не найдено
+                Не нашли такую группу. Проверьте номер.
               </motion.p>
             )}
           </AnimatePresence>
