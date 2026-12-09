@@ -5,6 +5,7 @@ import './App.css';
 import { LoaderScreen } from './screens/LoaderScreen';
 import { UnsupportedBrowserScreen } from './screens/UnsupportedBrowserScreen';
 import { SetGroupComponent } from './components/SetGroupComponent';
+import { DataLoadError } from './components/DataLoadError';
 import { HelloComponent } from './components/HelloComponent';
 import useBootstrap from './hooks/useBootstrap';
 import { useStore } from './hooks/useStore';
@@ -77,7 +78,9 @@ function App() {
   const hasHydrated = useStore((s) => s._hasHydrated);
   const groups = useStore((s) => s.groups);
   const selectedGroup = useStore((s) => s.selectedGroup);
-  const ready = useBootstrap();
+  const retryBootstrap = useStore((s) => s.retryBootstrap);
+  const hasDataError = useStore((s) => s.scheduleError || s.examsError || s.studentsError);
+  const bootstrapStatus = useBootstrap();
 
   const prevGroupRef = useRef(selectedGroup);
   useEffect(() => {
@@ -112,15 +115,28 @@ function App() {
     setSelectedDate(shiftDate(currentMonday, 7));
   };
 
-  if (!minTimePassed || !supportChecked || !hasHydrated || !ready) {
+  if (!minTimePassed || !supportChecked || !hasHydrated) {
     return <LoaderScreen />;
   }
 
   if (supportIssues && supportIssues.length > 0) {
     return (
       <div className="container theme_light">
-        <UnsupportedBrowserScreen issues={supportIssues} />
+        <UnsupportedBrowserScreen />
       </div>
+    );
+  }
+
+  if (bootstrapStatus === 'loading') return <LoaderScreen />;
+
+  if (bootstrapStatus === 'error') {
+    return (
+      <main className="container">
+        <DataLoadError
+          title="Данные не загрузились"
+          onRetry={retryBootstrap}
+        />
+      </main>
     );
   }
 
@@ -162,7 +178,7 @@ function App() {
         </Routes>
       </AnimatePresence>
 
-      <InstallBanner />
+      {!hasDataError && <InstallBanner />}
     </div>
   );
 }

@@ -1,228 +1,116 @@
 import { useEffect, useState } from 'react';
 import { useStore } from './useStore';
 import { fetchHashes, type AppHashes } from '../api/hash';
-import { fetchSchedule, fetchExams, fetchStudents } from '../api/data';
+import { fetchSchedule, fetchExams, fetchStudents, type DataResult } from '../api/data';
 import { isCancelError } from '../api/client';
 import { BOOTSTRAP_TIMEOUT_MS } from '../config';
+import { hasGroupData } from '../utils/groupData';
 
 const CACHE_LOAD_TIMEOUT_MS = 10_000;
+const HASH_TIMEOUT_MS = 5_000;
 
-/** Валидность кэша: наличие хотя бы одной группы. */
-const hasGroups = (groups: Record<string, unknown> | null | undefined): boolean =>
-  !!groups && Object.keys(groups).length > 0;
+type BootstrapStatus = 'loading' | 'ready' | 'error';
 
-/**
- * Нужно ли перекачивать раздел.
- *
- * Правило:
- *  - серверного хэша нет → качаем только если локального кэша нет/он пуст;
- *  - серверный хэш есть → качаем, если локальный хэш отсутствует или
- *    отличается, или кэш пуст.
- */
-const needsReload = (
-  serverHash: string | null,
-  localHash: string | null,
-  localCacheIsValid: boolean
-): boolean => {
-  if (!localCacheIsValid) return true;
-  if (serverHash && serverHash !== localHash) return true;
-  return false;
-};
-
-/** Таймаут для loadHeavyCache, чтобы не зависнуть на IndexedDB. */
-const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
-  Promise.race([
-    promise,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
-
-export default function useBootstrap(): boolean {
-  const [ready, setReady] = useState(false);
+export default function useBootstrap(): BootstrapStatus {
   const bootstrapRetry = useStore((s) => s.bootstrapRetry);
+  const allDataReady = useStore((s) =>
+    hasGroupData(s.scheduleGroups) && hasGroupData(s.examsGroups) && hasGroupData(s.studentsGroups)
+  );
+  const [finishedAttempt, setFinishedAttempt] = useState<number | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
     const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => {
-      controller.abort(new DOMException('timeout', 'TimeoutError'));
-    }, BOOTSTRAP_TIMEOUT_MS);
+    const cacheController = new AbortController();
+    const { signal } = controller;
 
-    (async () => {
-      // 1. Тяжёлый кэш из IndexedDB. Если IndexedDB не ответит за 10 сек —
-      //    продолжаем без кэша (bootstrap всё равно сходит за свежими данными).
+    async function run() {
+      const cacheTimer = setTimeout(() => cacheController.abort(), CACHE_LOAD_TIMEOUT_MS);
       try {
-        await withTimeout(useStore.getState().loadHeavyCache(), CACHE_LOAD_TIMEOUT_MS);
-      } catch (err) {
-        console.warn('Bootstrap: loadHeavyCache failed.', err);
+        await Promise.race([
+          useStore.getState().loadHeavyCache(cacheController.signal),
+          new Promise<void>((resolve) => {
+            cacheController.signal.addEventListener('abort', () => resolve(), { once: true });
+          }),
+        ]);
+      } finally {
+        clearTimeout(cacheTimer);
       }
-      if (cancelled) return;
+      if (signal.aborted) return;
 
-      // 2. Есть ли валидный кэш расписания?
-      const initial = useStore.getState();
-      const hasScheduleCache = hasGroups(initial.scheduleGroups);
-      const hasExamsCache = hasGroups(initial.examsGroups);
-      const hasStudentsCache = hasGroups(initial.studentsGroups);
+      const networkTimer = setTimeout(() => {
+        controller.abort(new DOMException('timeout', 'TimeoutError'));
+      }, BOOTSTRAP_TIMEOUT_MS);
 
-      if (hasScheduleCache) {
-        setReady(true);
-      } else {
-        initial.setScheduleLoading(true);
-        initial.setScheduleError(false);
-      }
-      if (!hasExamsCache) initial.setExamsLoading(true);
-      if (!hasStudentsCache) initial.setStudentsLoading(true);
-
-      // 3. Серверные хэши.
-      let serverHashes: AppHashes | null = null;
       try {
-        serverHashes = await fetchHashes({
-          signal: controller.signal,
-          timeout: BOOTSTRAP_TIMEOUT_MS,
-        });
-      } catch (err) {
-        if (!isCancelError(err)) {
-          console.warn('Bootstrap: /api/hash недоступен.', err);
+        let hashes: AppHashes | null = null;
+        try {
+          hashes = await fetchHashes({ signal, timeout: HASH_TIMEOUT_MS });
+        } catch (error) {
+          if (!isCancelError(error)) console.warn('Bootstrap: /api/hash недоступен.', error);
         }
-        serverHashes = null;
-      }
-      if (cancelled) return;
 
-      // 4. Расписание.
-      {
         const s = useStore.getState();
-        const reload = needsReload(
-          serverHashes?.schedule ?? null,
-          s.scheduleHash,
-          hasGroups(s.scheduleGroups)
-        );
-        if (reload) {
+        const update = async <T>(
+          section: keyof AppHashes,
+          cachedGroups: T,
+          localHash: string | null,
+          fetchData: (options: { signal: AbortSignal }) => Promise<DataResult<T>>,
+          save: (data: DataResult<T>) => void,
+          setLoading: (value: boolean) => void,
+          setError: (value: boolean) => void,
+        ) => {
+          if (cancelled) return;
+          const hasCache = hasGroupData(cachedGroups);
+          const serverHash = hashes?.[section] ?? null;
+
+          setError(false);
+          if (hasCache && (!serverHash || serverHash === localHash)) return;
+
+          setLoading(!hasCache);
           try {
-            const data = await fetchSchedule({
-              signal: controller.signal,
-              timeout: BOOTSTRAP_TIMEOUT_MS,
-            });
+            const data = await fetchData({ signal });
+            if (signal.aborted) throw signal.reason;
+            if (!hasGroupData(data.groups)) throw new Error('Empty or invalid data');
+            save({ ...data, contentHash: data.contentHash ?? serverHash });
+          } catch (error) {
             if (cancelled) return;
-            if (hasGroups(data.groups)) {
-              useStore.getState().setScheduleCache({
-                groups: data.groups,
-                contentHash: serverHashes?.schedule ?? data.contentHash,
-                updatedAt: data.updatedAt,
-              });
-            } else {
-              useStore.getState().setScheduleError(true);
-              useStore.getState().setScheduleLoading(false);
-            }
-          } catch (err) {
-            if (!isCancelError(err)) {
-              console.warn('Bootstrap: расписание недоступно.', err);
-            }
-            if (!hasGroups(useStore.getState().scheduleGroups)) {
-              useStore.getState().setScheduleError(true);
-            }
-            useStore.getState().setScheduleLoading(false);
+            console.warn(`Bootstrap: /data/${section} недоступен.`, error);
+            if (!hasCache) setError(true);
+          } finally {
+            if (!cancelled) setLoading(false);
           }
-        } else {
-          useStore.getState().setScheduleError(false);
-          useStore.getState().setScheduleLoading(false);
-        }
+        };
+
+        // Обновление одного раздела не задерживает запросы остальных.
+        await Promise.all([
+          update('schedule', s.scheduleGroups, s.scheduleHash, fetchSchedule,
+            s.setScheduleCache, s.setScheduleLoading, s.setScheduleError),
+          update('exams', s.examsGroups, s.examsHash, fetchExams,
+            s.setExamsCache, s.setExamsLoading, s.setExamsError),
+          update('students', s.studentsGroups, s.studentsHash, fetchStudents,
+            s.setStudentsCache, s.setStudentsLoading, s.setStudentsError),
+        ]);
+      } finally {
+        clearTimeout(networkTimer);
       }
+    }
 
-      if (cancelled) return;
-
-      // 5. Экзамены. Пустые groups не кэшируем: если сервер вернул пустоту,
-      //    значит, что-то пошло не так — оставляем старый кэш и ставим ошибку.
-      {
-        const s = useStore.getState();
-        const reload = needsReload(
-          serverHashes?.exams ?? null,
-          s.examsHash,
-          hasGroups(s.examsGroups)
-        );
-        if (reload) {
-          try {
-            const data = await fetchExams({
-              signal: controller.signal,
-              timeout: BOOTSTRAP_TIMEOUT_MS,
-            });
-            if (cancelled) return;
-            if (hasGroups(data.groups)) {
-              useStore.getState().setExamsCache({
-                groups: data.groups,
-                contentHash: serverHashes?.exams ?? data.contentHash,
-                updatedAt: data.updatedAt,
-              });
-            } else {
-              useStore.getState().setExamsError(true);
-              useStore.getState().setExamsLoading(false);
-            }
-          } catch (err) {
-            if (!isCancelError(err)) {
-              console.warn('Bootstrap: экзамены недоступны.', err);
-            }
-            if (!hasGroups(useStore.getState().examsGroups)) {
-              useStore.getState().setExamsError(true);
-            }
-            useStore.getState().setExamsLoading(false);
-          }
-        } else {
-          useStore.getState().setExamsError(false);
-          useStore.getState().setExamsLoading(false);
-        }
-      }
-
-      if (cancelled) return;
-
-      // 6. Студенты. Тот же принцип, что и у экзаменов.
-      {
-        const s = useStore.getState();
-        const reload = needsReload(
-          serverHashes?.students ?? null,
-          s.studentsHash,
-          hasGroups(s.studentsGroups)
-        );
-        if (reload) {
-          try {
-            const data = await fetchStudents({
-              signal: controller.signal,
-              timeout: BOOTSTRAP_TIMEOUT_MS,
-            });
-            if (cancelled) return;
-            if (hasGroups(data.groups)) {
-              useStore.getState().setStudentsCache({
-                groups: data.groups,
-                contentHash: serverHashes?.students ?? data.contentHash,
-                updatedAt: data.updatedAt,
-              });
-            } else {
-              useStore.getState().setStudentsError(true);
-              useStore.getState().setStudentsLoading(false);
-            }
-          } catch (err) {
-            if (!isCancelError(err)) {
-              console.warn('Bootstrap: студенты недоступны.', err);
-            }
-            if (!hasGroups(useStore.getState().studentsGroups)) {
-              useStore.getState().setStudentsError(true);
-            }
-            useStore.getState().setStudentsLoading(false);
-          }
-        } else {
-          useStore.getState().setStudentsError(false);
-          useStore.getState().setStudentsLoading(false);
-        }
-      }
-
-      if (cancelled) return;
-      setReady(true);
-      clearTimeout(timeoutTimer);
-    })();
+    let cancelled = false;
+    void run()
+      .catch((error) => {
+        if (!cancelled) console.warn('Bootstrap: не удалось подготовить данные.', error);
+      })
+      .finally(() => {
+        if (!cancelled) setFinishedAttempt(bootstrapRetry);
+      });
 
     return () => {
       cancelled = true;
-      clearTimeout(timeoutTimer);
+      cacheController.abort();
       controller.abort();
     };
   }, [bootstrapRetry]);
 
-  return ready;
+  if (allDataReady) return 'ready';
+  return finishedAttempt === bootstrapRetry ? 'error' : 'loading';
 }

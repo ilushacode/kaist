@@ -11,12 +11,11 @@ import { capitalizeName } from '../utils/string';
 import { useModal } from '../providers/ModalProvider';
 import TeacherModal from '../modals/TeacherModal';
 import Loader from './LoaderComponent';
+import { DataLoadError } from './DataLoadError';
 import { SearchToolbar } from './SearchToolbar';
 import { AdBanner } from './AdBanner';
 import '../styles/Teachers.css';
 import '../styles/SearchToolbar.css';
-
-const ERROR_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.webp`;
 
 const SPRING = { type: 'spring', stiffness: 500, damping: 38, mass: 0.6 } as const;
 const CASCADE_STEP = 0.04;
@@ -84,23 +83,7 @@ export const TeachersComponent = () => {
 
   if (scheduleError && teachers.length === 0) {
     return (
-      <div className="teachers__centred">
-        <img
-          src={ERROR_IMAGE_SRC}
-          alt="Гусь спит"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          className="schedule__empty-image"
-        />
-        <p className="schedule__empty-title">Произошла ошибка</p>
-        <p className="schedule__empty-subtitle">
-          Проверьте соединение или попробуйте позже
-        </p>
-        <button type="button" className="teachers__retry" onClick={retryBootstrap}>
-          Повторить
-        </button>
-      </div>
+      <DataLoadError title="Список преподавателей не загрузился" onRetry={retryBootstrap} />
     );
   }
 

@@ -42,9 +42,11 @@ describe('StudentsComponent', () => {
   });
 
   it('показывает ошибку при studentsError', () => {
-    mockStore({ studentsError: true });
+    const { retryBootstrap } = mockStore({ studentsError: true });
     render(<StudentsComponent />);
-    expect(screen.getByText('Произошла ошибка')).toBeInTheDocument();
+    expect(screen.getByText('Список группы не загрузился')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });
 
   it('показывает "Нет результатов", если данных нет и ошибки нет', () => {

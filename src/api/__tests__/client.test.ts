@@ -113,6 +113,14 @@ describe('fetchGzipJson', () => {
     await expect(fetchGzipJson('http://x')).rejects.toThrow('HTTP 500');
   });
 
+  it('не отправляет запрос, если родительский сигнал уже отменён', async () => {
+    const controller = new AbortController();
+    const reason = new DOMException('timeout', 'TimeoutError');
+    controller.abort(reason);
+    await expect(fetchGzipJson('http://x', { signal: controller.signal })).rejects.toBe(reason);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('уважает отмену через signal', async () => {
     const controller = new AbortController();
     (global.fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
