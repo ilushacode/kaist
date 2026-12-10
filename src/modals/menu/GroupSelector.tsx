@@ -44,6 +44,7 @@ export function GroupSelector({
         className={'menu-modal__group__row' + (open ? ' menu-modal__group__row--open' : '')}
         onClick={() => setOpen((v) => !v)}
         disabled={!selectedGroup}
+        aria-expanded={open}
         whileTap={{ scale: 0.98 }}
         transition={SPRING_FAST}
       >
@@ -87,15 +88,17 @@ export function GroupSelector({
                         'menu-modal__group__item' +
                         (isActive ? ' menu-modal__group__item--active' : '')
                       }
-                      onClick={() => {
-                        onSelect(group);
-                        setOpen(false);
-                      }}
                     >
-                      <span className="menu-modal__group__item__check">
-                        {isActive && <Check size={14} strokeWidth={2.6} />}
-                      </span>
-                      <span className="menu-modal__group__item__num">{group}</span>
+                      <button type="button" className="menu-modal__group__item__select"
+                        aria-current={isActive ? 'true' : undefined} onClick={() => {
+                          onSelect(group);
+                          setOpen(false);
+                        }}>
+                        <span className="menu-modal__group__item__check" aria-hidden="true">
+                          {isActive && <Check size={14} strokeWidth={2.6} />}
+                        </span>
+                        <span className="menu-modal__group__item__num">{group}</span>
+                      </button>
                       {canRemove && (
                         <button
                           type="button"

@@ -1,3 +1,4 @@
+import { ModalProvider } from '../../providers/ModalProvider';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ScheduleComponent } from '../ScheduleComponent';
@@ -8,10 +9,11 @@ vi.mock('../../hooks/useStore', () => ({ useStore: vi.fn() }));
 const selectedDate = new Date(2026, 11, 9);
 const retryBootstrap = vi.fn();
 
-function mockStore(scheduleError: boolean) {
+function mockStore(scheduleError: boolean, scheduleGroups: Record<string, []> = {}) {
   const state = {
     selectedGroup: '3439',
-    scheduleGroups: {},
+    groups: ['3439'],
+    scheduleGroups,
     scheduleLoading: false,
     scheduleError,
     retryBootstrap,
@@ -22,7 +24,7 @@ function mockStore(scheduleError: boolean) {
 describe('ScheduleComponent', () => {
   it('отделяет ошибку загрузки от дня без пар и позволяет повторить запрос', () => {
     mockStore(true);
-    render(<ScheduleComponent selectedDate={selectedDate} />);
+    render(<ModalProvider><ScheduleComponent selectedDate={selectedDate} /></ModalProvider>);
 
     expect(screen.getByText('Расписание не загрузилось')).toBeInTheDocument();
     expect(screen.queryByText('Сегодня нет пар')).not.toBeInTheDocument();
@@ -30,9 +32,18 @@ describe('ScheduleComponent', () => {
     expect(retryBootstrap).toHaveBeenCalledTimes(1);
   });
 
+  it('показывает, что выбранная группа отсутствует, и открывает выбор другой группы', () => {
+    mockStore(false, { '4191': [] });
+    render(<ModalProvider><ScheduleComponent selectedDate={selectedDate} /></ModalProvider>);
+    expect(screen.getByText('Для группы 3439 нет расписания в загруженных данных')).toBeInTheDocument();
+    expect(screen.queryByText('Сегодня нет пар')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать группу' }));
+    expect(screen.getByRole('dialog', { name: 'Добавить в избранное' })).toBeInTheDocument();
+  });
+
   it('не показывает сетевые подсказки в обычный день без пар', () => {
     mockStore(false);
-    render(<ScheduleComponent selectedDate={selectedDate} />);
+    render(<ModalProvider><ScheduleComponent selectedDate={selectedDate} /></ModalProvider>);
 
     expect(screen.getByText('Сегодня нет пар')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();

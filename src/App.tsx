@@ -1,3 +1,6 @@
+import { useCalendarDay } from './hooks/useCalendarDay';
+import { useExamHome } from './hooks/useExamHome';
+import { reportIncident } from './utils/diagnostics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
@@ -9,14 +12,13 @@ import { DataLoadError } from './components/DataLoadError';
 import { HelloComponent } from './components/HelloComponent';
 import useBootstrap from './hooks/useBootstrap';
 import { useStore } from './hooks/useStore';
-import { MIN_LOADER_MS } from './config';
 import { SchedulePage } from './pages/SchedulePage';
 import { StudentsPage } from './pages/StudentsPage';
 import { TeachersPage } from './pages/TeachersPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { TasksPage } from './pages/TasksPage';
 import { InstallBanner } from './components/InstallBannerComponent';
-import { compareDay, getMondayOfWeek, shiftDate } from './utils/date';
+import { compareDay, getMondayOfWeek, getSemesterRange, shiftDate, startOfDay } from './utils/date';
 import { useTheme } from './hooks/useTheme';
 import { useStats } from './hooks/useStats';
 import {
@@ -24,31 +26,15 @@ import {
   type SupportIssue,
 } from './utils/browserSupport';
 
-function getSemesterRange(today: Date): { start: Date; end: Date } {
-  const year = today.getFullYear();
-  const autumnStart = new Date(year, 8, 1);
-  const autumnEnd = new Date(year, 11, 31);
-  if (compareDay(today, autumnEnd) <= 0) {
-    return { start: autumnStart, end: autumnEnd };
-  }
-  const springStart = new Date(year + 1, 1, 1);
-  const springEnd = new Date(year + 1, 4, 31);
-  return { start: springStart, end: springEnd };
-}
-
 function App() {
   useTheme();
   useStats();
 
-  const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
+  const today = useCalendarDay();
+  const examsOnHome = useExamHome(today);
 
   const location = useLocation();
   const [selectedDate, setSelectedDate] = useState<Date>(today);
-  const [minTimePassed, setMinTimePassed] = useState(false);
   const [helloPassed, setHelloPassed] = useState(false);
 
   // ── Проверка совместимости браузера ──
@@ -61,11 +47,13 @@ function App() {
     checkBrowserSupport()
       .then((report) => {
         if (cancelled) return;
+        if (!report.ok) reportIncident('browser.unsupported', { issues: report.issues });
         setSupportIssues(report.ok ? [] : report.issues);
         setSupportChecked(true);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
+        reportIncident('browser.probe_failed', { error });
         setSupportIssues([]);
         setSupportChecked(true);
       });
@@ -79,21 +67,32 @@ function App() {
   const groups = useStore((s) => s.groups);
   const selectedGroup = useStore((s) => s.selectedGroup);
   const retryBootstrap = useStore((s) => s.retryBootstrap);
-  const hasDataError = useStore((s) => s.scheduleError || s.examsError || s.studentsError);
+  const dataUnavailable = useStore((s) =>
+    s.scheduleError || s.examsError || s.studentsError ||
+    s.scheduleLoading || s.examsLoading || s.studentsLoading
+  );
   const bootstrapStatus = useBootstrap();
 
   const prevGroupRef = useRef(selectedGroup);
   useEffect(() => {
     if (prevGroupRef.current !== selectedGroup) {
       prevGroupRef.current = selectedGroup;
-      setSelectedDate(today);
+      setSelectedDate(startOfDay(new Date()));
     }
-  }, [selectedGroup, today]);
+  }, [selectedGroup]);
 
+  const previousToday = useRef(today);
   useEffect(() => {
-    const timer = setTimeout(() => setMinTimePassed(true), MIN_LOADER_MS);
-    return () => clearTimeout(timer);
-  }, []);
+    const previous = previousToday.current;
+    previousToday.current = today;
+    if (compareDay(previous, today) !== 0) {
+      setSelectedDate((date) => {
+        const { start, end } = getSemesterRange(today);
+        return compareDay(date, previous) === 0 ||
+          compareDay(date, start) < 0 || compareDay(date, end) > 0 ? today : date;
+      });
+    }
+  }, [today]);
 
   const { start: semesterStart, end: semesterEnd } = useMemo(
     () => getSemesterRange(today),
@@ -102,20 +101,25 @@ function App() {
 
   const currentMonday = useMemo(() => getMondayOfWeek(selectedDate), [selectedDate]);
 
-  const canPrev = compareDay(shiftDate(currentMonday, -7), semesterStart) >= 0;
-  const canNext = compareDay(shiftDate(currentMonday, 7), semesterEnd) <= 0;
+  const previousMonday = shiftDate(currentMonday, -7);
+  const nextMonday = shiftDate(currentMonday, 7);
+  const canPrev = compareDay(shiftDate(previousMonday, 6), semesterStart) >= 0;
+  const canNext = compareDay(nextMonday, semesterEnd) <= 0;
 
+  const selectDateInSemester = (date: Date) => {
+    const { start, end } = getSemesterRange(startOfDay(new Date()));
+    if (compareDay(date, start) >= 0 && compareDay(date, end) <= 0) setSelectedDate(date);
+  };
   const handlePrevWeek = () => {
-    if (!canPrev) return;
-    setSelectedDate(shiftDate(currentMonday, -7));
+    if (canPrev) selectDateInSemester(
+      compareDay(previousMonday, semesterStart) < 0 ? semesterStart : previousMonday,
+    );
   };
-
   const handleNextWeek = () => {
-    if (!canNext) return;
-    setSelectedDate(shiftDate(currentMonday, 7));
+    if (canNext) selectDateInSemester(nextMonday);
   };
 
-  if (!minTimePassed || !supportChecked || !hasHydrated) {
+  if (!supportChecked || !hasHydrated) {
     return <LoaderScreen />;
   }
 
@@ -129,11 +133,11 @@ function App() {
 
   if (bootstrapStatus === 'loading') return <LoaderScreen />;
 
-  if (bootstrapStatus === 'error') {
+  if (bootstrapStatus === 'error' || bootstrapStatus === 'timeout') {
     return (
       <main className="container">
         <DataLoadError
-          title="Данные не загрузились"
+          title={bootstrapStatus === 'timeout' ? 'Загрузка заняла слишком много времени' : 'Данные не загрузились'}
           onRetry={retryBootstrap}
         />
       </main>
@@ -152,33 +156,34 @@ function App() {
     return <SetGroupComponent />;
   }
 
+  const renderSchedule = (isHome: boolean) => (
+    <SchedulePage
+      isHome={isHome}
+      today={today}
+      selectedDate={selectedDate}
+      setSelectedDate={selectDateInSemester}
+      onPrevWeek={handlePrevWeek}
+      onNextWeek={handleNextWeek}
+      canPrev={canPrev}
+      canNext={canNext}
+    />
+  );
+
   return (
     <div className="container">
       <AnimatePresence mode="wait" initial={false}>
         <Routes location={location} key={location.pathname}>
-          <Route
-            path="/"
-            element={
-              <SchedulePage
-                today={today}
-                selectedDate={selectedDate}
-                setSelectedDate={setSelectedDate}
-                onPrevWeek={handlePrevWeek}
-                onNextWeek={handleNextWeek}
-                canPrev={canPrev}
-                canNext={canNext}
-              />
-            }
-          />
+          <Route path="/" element={examsOnHome ? <ExamsPage isHome /> : renderSchedule(true)} />
+          <Route path="/schedule" element={examsOnHome ? renderSchedule(false) : <Navigate to="/" replace />} />
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/teachers" element={<TeachersPage />} />
-          <Route path="/exams" element={<ExamsPage />} />
+          <Route path="/exams" element={examsOnHome ? <Navigate to="/" replace /> : <ExamsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AnimatePresence>
 
-      {!hasDataError && <InstallBanner />}
+      {!dataUnavailable && <InstallBanner />}
     </div>
   );
 }

@@ -139,7 +139,7 @@
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.85rem 0.25rem;
+  padding: 0 0.25rem;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   font: inherit;
@@ -149,7 +149,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--light-font-color) 12%, transparent);
 }
-.groups_modal__item:last-of-type {
+.groups_modal__item:last-child {
   border-bottom: none;
 }
 
@@ -217,4 +217,32 @@
 .groups_modal__item__action--remove:active {
   background-color: color-mix(in srgb, #ff3b30 18%, transparent);
   color: #ff3b30;
+}
+
+.groups_modal__select {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.85rem 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.groups_modal__item:has(> .groups_modal__item__action--remove) .groups_modal__select {
+  grid-column: 1;
+}
+
+.groups_modal__item__action--remove {
+  border: 0;
+}
+
+.groups_modal__select:focus-visible,
+.groups_modal__item__action--remove:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }

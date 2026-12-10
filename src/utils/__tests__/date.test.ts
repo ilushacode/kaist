@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   startOfDay,
   compareDay,
@@ -188,4 +188,17 @@ describe('todayStamp', () => {
   it('возвращает YYYY-MM-DD', () => {
     expect(todayStamp()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+});
+
+it('различает даты с годом и разрешает короткую дату вокруг Нового года', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2027, 0, 13, 12));
+    expect(isPastDay('29.12.2026')).toBe(true);
+    expect(isTodayDay('13.01.2026')).toBe(false);
+    expect(isTodayDay('13.01.2028')).toBe(false);
+    expect(isTodayDay('13.01.2027')).toBe(true);
+    expect(isPastDay('29.12', new Date(2027, 0, 13))).toBe(true);
+    expect(isPastDay('31.02.2026')).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { API_BASE, TRACK_TIMEOUT_MS } from '../config';
 import { getOrCreateDeviceId } from '../utils/deviceId';
 import type { Theme } from '../types';
@@ -23,7 +24,7 @@ export interface TrackPayload {
  */
 export const trackLaunch = (theme: Theme, groups: string[]): void => {
   if (typeof fetch === 'undefined') {
-    console.warn('[track] fetch недоступен');
+    reportIncident('analytics.failed', { reason: 'transport' });
     return;
   }
 
@@ -35,14 +36,13 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
       groups: Array.isArray(groups) ? groups.filter(Boolean) : [],
     };
   } catch (err) {
-    console.warn('[track] failed to build payload', err);
+    reportIncident('analytics.failed', { reason: 'unexpected', error: err });
     return;
   }
 
   const url = `${API_BASE}${TRACK_PATH}`;
 
-  // Видимый след в консоли — чтобы понимать, что функция вызывается.
-  console.debug('[track] POST', url, payload);
+  console.debug('[track] POST');
 
   const controller =
     typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -60,25 +60,22 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
       signal: controller?.signal,
     })
       .then((res) => {
-        console.debug('[track] response', res.status);
+        if (res.ok) console.debug('[track] response', res.status);
+        else reportIncident('analytics.failed', { reason: `http_${res.status}` });
         // Тело не нужно — освобождаем ресурсы.
         if (res.body) {
           res.body.cancel?.().catch(() => {});
         }
       })
-      .catch((err) => {
-        // Не AbortError показываем явно — это реальная проблема (CORS, DNS, 4xx).
-        if (err?.name === 'AbortError') {
-          console.debug('[track] aborted (timeout)');
-        } else {
-          console.warn('[track] request failed', err);
-        }
+      .catch(() => {
+        // Отправка статистики не мешает пользователю; сеть может быть недоступна.
+        reportIncident('analytics.failed', { reason: controller?.signal.aborted ? 'timeout' : 'transport' });
       })
       .finally(() => {
         if (timer) clearTimeout(timer);
       });
   } catch (err) {
     if (timer) clearTimeout(timer);
-    console.warn('[track] fetch threw synchronously', err);
+    reportIncident('analytics.failed', { reason: 'unexpected', error: err });
   }
 };

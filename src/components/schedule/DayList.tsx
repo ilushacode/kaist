@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DayCell } from './DayCell';
 import { DAY_LIST_GAP, DAY_LIST_EDGE_PADDING } from './constants';
-import { compareDay, getMondayOfWeek } from '../../utils/date';
+import { compareDay, getMondayOfWeek, getSemesterRange } from '../../utils/date';
 
 const DESKTOP_QUERY = '(min-width: 900px)';
 
@@ -21,20 +21,6 @@ function useIsDesktop(): boolean {
   }, []);
 
   return isDesktop;
-}
-
-function getSemesterRange(today: Date): { start: Date; end: Date } {
-  const year = today.getFullYear();
-  const autumnStart = new Date(year, 8, 1);
-  const autumnEnd = new Date(year, 11, 31);
-
-  if (compareDay(today, autumnEnd) <= 0) {
-    return { start: autumnStart, end: autumnEnd };
-  }
-
-  const springStart = new Date(year + 1, 1, 1);
-  const springEnd = new Date(year + 1, 4, 31);
-  return { start: springStart, end: springEnd };
 }
 
 function buildWeeks(start: Date, end: Date): Date[][] {
@@ -111,7 +97,7 @@ export const DayList = ({
     if (!selectedDate || weeks.length === 0) return;
     const targetMonday = getMondayOfWeek(selectedDate);
     const weekIndex = weeks.findIndex((week) =>
-      week.some((date) => compareDay(date, targetMonday) === 0)
+      week.length > 0 && compareDay(getMondayOfWeek(week[0]), targetMonday) === 0
     );
     if (weekIndex < 0) return;
 

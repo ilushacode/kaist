@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { useEffect, useRef } from 'react';
 import { useStore } from './useStore';
 import { trackLaunch } from '../api/track';
@@ -19,7 +20,7 @@ export const useStats = (): void => {
       try {
         trackLaunch(theme, groups);
       } catch (err) {
-        console.warn('[useStats] trackLaunch failed', err);
+        reportIncident('analytics.failed', { reason: 'unexpected', error: err });
       }
     }, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps

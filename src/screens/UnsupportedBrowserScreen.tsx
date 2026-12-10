@@ -1,3 +1,4 @@
+import { SupportCode } from '../components/SupportCode';
 import { ErrorIllustration } from '../components/DataLoadError';
 import { TELEGRAM_CHANNEL } from '../config';
 
@@ -14,6 +15,7 @@ export function UnsupportedBrowserScreen() {
         Написать в поддержку
       </a>
       <p className="data-load-error__help">Попробуйте Chrome или Safari.</p>
+      <SupportCode />
     </main>
   );
 }

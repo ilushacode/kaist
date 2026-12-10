@@ -5,6 +5,13 @@ interface FetchOptions {
   timeout?: number;
 }
 
+export class HttpError extends Error {
+  constructor(public readonly status: number) {
+    super(`HTTP ${status}`);
+    this.name = 'HttpError';
+  }
+}
+
 export const isCancelError = (err: unknown): boolean => {
   if (!err || typeof err !== 'object') return false;
   const name = (err as { name?: string }).name;
@@ -46,9 +53,13 @@ export const fetchJson = async <T = unknown>(
       cache: 'no-store',
     });
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new HttpError(response.status);
     }
     return (await response.json()) as T;
+  } catch (error) {
+    // Браузер может вернуть AbortError при остановке чтения тела.
+    // Сохраняем исходную причину, чтобы отличить таймаут от ухода со страницы.
+    throw controller.signal.aborted ? controller.signal.reason : error;
   } finally {
     cleanup();
   }
@@ -105,7 +116,7 @@ export const fetchGzipJson = async <T = unknown>(
       cache: 'no-store',
     });
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new HttpError(response.status);
     }
 
     const encoding = (response.headers.get('content-encoding') || '').toLowerCase();
@@ -124,6 +135,10 @@ export const fetchGzipJson = async <T = unknown>(
 
     const text = await gunzipToText(bytes);
     return JSON.parse(text) as T;
+  } catch (error) {
+    // Браузер может вернуть AbortError при остановке чтения тела.
+    // Сохраняем исходную причину, чтобы отличить таймаут от ухода со страницы.
+    throw controller.signal.aborted ? controller.signal.reason : error;
   } finally {
     cleanup();
   }

@@ -70,7 +70,7 @@ describe('GroupModal', () => {
   it('клик по неактивной группе выбирает её и закрывает модалку', () => {
     const state = mockStore({ groups: ['3439', '4191'], selectedGroup: '3439' });
     render(<GroupModal />);
-    fireEvent.click(screen.getByText('4191'));
+    fireEvent.click(screen.getByRole('button', { name: '4191' }));
     expect(state.selectGroup).toHaveBeenCalledWith('4191');
     expect(closeModal).toHaveBeenCalledTimes(1);
   });

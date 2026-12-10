@@ -42,6 +42,15 @@
   background-color: color-mix(in srgb, var(--accent-background-color) 85%, transparent);
 }
 
+/* Та же прозрачность, что у прошедшей пары, отдельно от анимации появления. */
+.exams__item--past {
+  filter: opacity(0.5);
+}
+
+.exams__item--past .exams__title {
+  font-weight: 500;
+}
+
 /* Дата и время начала */
 
 .exams__header {

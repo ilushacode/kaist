@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Download, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -86,51 +87,48 @@ function getDismissRemainingMs(): number {
   }
 }
 
-function shouldShowBanner(): boolean {
+function canShowBanner(): boolean {
   if (isStandaloneMode()) return false;
   try {
-    if (localStorage.getItem(INSTALLED_KEY) === '1') return false;
+    return localStorage.getItem(INSTALLED_KEY) !== '1';
   } catch {
-    /* noop */
+    return true;
   }
-  return getDismissRemainingMs() === 0;
+}
+
+function shouldShowBanner(): boolean {
+  return canShowBanner() && getDismissRemainingMs() === 0;
 }
 
 export const InstallBanner = () => {
   const [visible, setVisible] = useState<boolean>(() => shouldShowBanner());
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localDismissUntil = useRef(0);
 
   const platform = useMemo(() => detectPlatform(), []);
   const installSupported = useMemo(() => canInstallOn(platform), [platform]);
   const steps = useMemo(() => getInstallSteps(platform), [platform]);
 
   useEffect(() => {
-    if (visible) return;
+    if (visible || !canShowBanner()) return;
 
-    const remaining = getDismissRemainingMs();
-    if (remaining <= 0) {
-      if (!isStandaloneMode()) {
-        try {
-          if (localStorage.getItem(INSTALLED_KEY) === '1') return;
-        } catch {
-          /* noop */
-        }
-      }
-      return;
-    }
-
-    showTimerRef.current = setTimeout(() => {
-      setVisible(true);
-    }, remaining);
-
-    return () => {
-      if (showTimerRef.current) {
-        clearTimeout(showTimerRef.current);
-        showTimerRef.current = null;
-      }
+    const getRemaining = () => Math.max(
+      getDismissRemainingMs(), localDismissUntil.current - Date.now(),
+    );
+    let timer: ReturnType<typeof setTimeout>;
+    const showWhenAllowed = () => {
+      if (!canShowBanner()) return;
+      const remaining = getRemaining();
+      if (remaining > 0) timer = setTimeout(showWhenAllowed, remaining);
+      else setVisible(true);
     };
+
+    const remaining = getRemaining();
+    if (remaining > 0) {
+      timer = setTimeout(showWhenAllowed, remaining);
+      return () => clearTimeout(timer);
+    }
   }, [visible]);
 
   useEffect(() => {
@@ -143,8 +141,8 @@ export const InstallBanner = () => {
     const onInstalled = () => {
       try {
         localStorage.setItem(INSTALLED_KEY, '1');
-      } catch {
-        /* noop */
+      } catch (error) {
+        reportIncident('storage.write_failed', { operation: 'install', error });
       }
       setVisible(false);
       setDeferredPrompt(null);
@@ -162,14 +160,21 @@ export const InstallBanner = () => {
 
   const handleInstall = async () => {
     if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
+    let outcome: 'accepted' | 'dismissed';
+    try {
+      await deferredPrompt.prompt();
+      ({ outcome } = await deferredPrompt.userChoice);
+    } catch (error) {
+      reportIncident('pwa.install_failed', { operation: 'install', error });
+      return;
+    } finally {
+      setDeferredPrompt(null);
+    }
     if (outcome === 'accepted') {
       try {
         localStorage.setItem(INSTALLED_KEY, '1');
-      } catch {
-        /* noop */
+      } catch (error) {
+        reportIncident('storage.write_failed', { operation: 'install', error });
       }
       setVisible(false);
     }
@@ -184,14 +189,11 @@ export const InstallBanner = () => {
     const until = Date.now() + DISMISS_DURATION_MS;
     try {
       localStorage.setItem(DISMISS_KEY, String(until));
-    } catch {
-      /* noop */
+    } catch (error) {
+      reportIncident('storage.write_failed', { operation: 'install', error });
     }
+    localDismissUntil.current = until;
     setVisible(false);
-    if (showTimerRef.current) clearTimeout(showTimerRef.current);
-    showTimerRef.current = setTimeout(() => {
-      setVisible(true);
-    }, DISMISS_DURATION_MS);
   };
 
   return (

@@ -15,6 +15,23 @@ interface MetricRow {
 
 const fmt = (n: number): string => n.toLocaleString('ru-RU');
 
+const updateDateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+const formatUpdatedAt = (value: string | null): string => {
+  if (!value) return '—';
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? updateDateFormatter.format(timestamp) : '—';
+};
+
 /** Обрезает длинную строку (хэш), оставляя начало и конец. */
 const shortenHash = (hash: string | null | undefined): string => {
   if (!hash) return '—';
@@ -99,9 +116,9 @@ export default function DebugModal() {
 
   const updatedAt: MetricRow[] = useMemo(
     () => [
-      { label: 'Расписание', value: scheduleUpdatedAt ?? '—' },
-      { label: 'Экзамены', value: examsUpdatedAt ?? '—' },
-      { label: 'Студенты', value: studentsUpdatedAt ?? '—' },
+      { label: 'Расписание', value: formatUpdatedAt(scheduleUpdatedAt) },
+      { label: 'Экзамены', value: formatUpdatedAt(examsUpdatedAt) },
+      { label: 'Студенты', value: formatUpdatedAt(studentsUpdatedAt) },
     ],
     [scheduleUpdatedAt, examsUpdatedAt, studentsUpdatedAt]
   );
@@ -196,13 +213,13 @@ export default function DebugModal() {
         <section className="debug_modal__section">
           <h3 className="debug_modal__section__title">
             <RotateCcw size={14} strokeWidth={2.2} />
-            Обновлено
+            Обновлено · МСК
           </h3>
           <div className="debug_modal__rows">
             {updatedAt.map((row) => (
               <div className="debug_modal__row" key={`updated-${row.label}`}>
                 <span className="debug_modal__row__label">{row.label}</span>
-                <span className="debug_modal__row__value debug_modal__row__value--mono">
+                <span className="debug_modal__row__value">
                   {row.value}
                 </span>
               </div>

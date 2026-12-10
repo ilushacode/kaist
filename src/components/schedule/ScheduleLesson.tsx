@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { useLongPress } from '../../hooks/useLongPress';
 import { School } from 'lucide-react';
 import {
@@ -131,8 +131,9 @@ interface LessonCardProps {
 }
 
 function LessonCard({ lesson, hidden, isActive, isFinished, group, onOpen }: LessonCardProps) {
+  const [hideError, setHideError] = useState(false);
   const toggle = () => {
-    if (group && lesson.seriesKey) useStore.getState().toggleLessonHidden(group, lesson.seriesKey);
+    if (group && lesson.seriesKey) setHideError(!useStore.getState().toggleLessonHidden(group, lesson.seriesKey, !hidden));
   };
   const handlers = useLongPress(toggle, () => hidden ? toggle() : onOpen());
   const className = [
@@ -160,6 +161,7 @@ function LessonCard({ lesson, hidden, isActive, isFinished, group, onOpen }: Les
         }
       }}
     >
+      {hideError && <p className="lesson_tasks__error" role="alert">Не удалось сохранить видимость пары на устройстве.</p>}
       <span className="schedule_lesson__content__type">{getLessonTypeLabel(lesson.type)}</span>
       <div className="schedule_lesson__details" aria-hidden={hidden}>
         <div className="schedule_lesson__details-clip">

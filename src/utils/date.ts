@@ -58,6 +58,14 @@ export const getMondayOfWeek = (date: Date): Date => {
   return d;
 };
 
+export const getSemesterRange = (today: Date): { start: Date; end: Date } => {
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  if (month >= 8) return { start: new Date(year, 8, 1), end: new Date(year, 11, 31) };
+  if (month < 5) return { start: new Date(year, 0, 1), end: new Date(year, 5, 0) };
+  return { start: new Date(year, 5, 1), end: new Date(year, 8, 0) };
+};
+
 /**
  * Чётность учебной недели: год начинается 1 сентября, недели идут с понедельника.
  * Чередование продолжается без сброса в январе и феврале.
@@ -111,18 +119,35 @@ export const isLessonPast = (lessonDate: Date, end: string): boolean => {
   return current > parseTimeToMinutes(end);
 };
 
-export const isPastDay = (value: string): boolean => {
-  const now = new Date();
-  const [day, month] = value.split('.').map(Number);
-  const date = startOfDay(new Date(now.getFullYear(), month - 1, day));
-  return compareDay(date, now) < 0;
+// Если в файле нет года, для карточки пары берём ближайшую к её дате запись.
+const parseLessonDay = (value: string, anchor?: Date): Date | null => {
+  const match = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$/.exec(value.trim());
+  if (!match) return null;
+  const [, dayText, monthText, yearText] = match;
+  const day = Number(dayText);
+  const month = Number(monthText) - 1;
+  const fromYear = (year: number) => {
+    const date = new Date(year, month, day);
+    return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+      ? date
+      : null;
+  };
+  if (yearText) return fromYear(Number(yearText));
+  if (!anchor) return fromYear(new Date().getFullYear());
+  const year = anchor.getFullYear();
+  const dates = [year, year - 1, year + 1].map(fromYear).filter((d): d is Date => d !== null);
+  const center = startOfDay(anchor).getTime();
+  return dates.sort((a, b) => Math.abs(a.getTime() - center) - Math.abs(b.getTime() - center))[0] ?? null;
 };
 
-export const isTodayDay = (value: string): boolean => {
-  const now = new Date();
-  const [day, month] = value.split('.').map(Number);
-  const date = startOfDay(new Date(now.getFullYear(), month - 1, day));
-  return compareDay(date, now) === 0;
+export const isPastDay = (value: string, anchor?: Date): boolean => {
+  const date = parseLessonDay(value, anchor);
+  return date !== null && compareDay(date, new Date()) < 0;
+};
+
+export const isTodayDay = (value: string, anchor?: Date): boolean => {
+  const date = parseLessonDay(value, anchor);
+  return date !== null && compareDay(date, new Date()) === 0;
 };
 
 export const todayStamp = (): string => formatISO(new Date());
