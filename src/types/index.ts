@@ -58,24 +58,6 @@ export interface HashesResponse {
   };
 }
 
-export interface ScheduleData {
-  groups: Record<string, GroupScheduleLesson[]>;
-  contentHash: string | null;
-  updatedAt: string | null;
-}
-
-export interface ExamsData {
-  groups: Record<string, GroupExamRaw[]>;
-  contentHash: string | null;
-  updatedAt: string | null;
-}
-
-export interface StudentsData {
-  groups: Record<string, Student[]>;
-  contentHash: string | null;
-  updatedAt: string | null;
-}
-
 export interface Student {
   student_id: number | string;
   student: string;

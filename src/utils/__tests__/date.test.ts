@@ -15,7 +15,6 @@ import {
   isLessonPast,
   isPastDay,
   isTodayDay,
-  todayStamp,
 } from '../date';
 
 describe('startOfDay', () => {
@@ -181,12 +180,6 @@ describe('isTodayDay', () => {
     const day = String(now.getDate()).padStart(2, '0');
     const month = String(now.getMonth() + 1).padStart(2, '0');
     expect(isTodayDay(`${day}.${month}`)).toBe(true);
-  });
-});
-
-describe('todayStamp', () => {
-  it('возвращает YYYY-MM-DD', () => {
-    expect(todayStamp()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
 

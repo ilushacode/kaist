@@ -360,12 +360,3 @@
   margin-left: auto;
   padding-left: 0.5rem;
 }
-
-/* Центрированный лоадер/ошибка */
-
-.teachers__centred img.schedule__empty-image {
-  width: 60%;
-  max-width: 200px;
-  aspect-ratio: 1;
-  margin-bottom: 0.5rem;
-}

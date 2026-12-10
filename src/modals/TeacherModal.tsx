@@ -25,7 +25,7 @@ export default function TeacherModal({ teacher }: TeacherModalProps) {
   const scheduleError = useStore((s) => s.scheduleError);
 
   const refs = useMemo(
-    () => buildTeacherLessons(teacher, scheduleGroups, null),
+    () => buildTeacherLessons(teacher, scheduleGroups),
     [teacher, scheduleGroups]
   );
 

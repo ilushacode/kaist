@@ -1,24 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fetchJson, fetchGzipJson, isCancelError } from '../client';
-
-describe('isCancelError', () => {
-  it('true для AbortError', () => {
-    const err = new Error('aborted');
-    err.name = 'AbortError';
-    expect(isCancelError(err)).toBe(true);
-  });
-  it('true для TimeoutError', () => {
-    const err = new Error('timeout');
-    err.name = 'TimeoutError';
-    expect(isCancelError(err)).toBe(true);
-  });
-  it('false для обычной ошибки', () => {
-    expect(isCancelError(new Error('x'))).toBe(false);
-  });
-  it('false для null', () => {
-    expect(isCancelError(null)).toBe(false);
-  });
-});
+import { fetchJson, fetchGzipJson } from '../client';
 
 describe('fetchJson', () => {
   beforeEach(() => {

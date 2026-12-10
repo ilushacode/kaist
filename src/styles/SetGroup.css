@@ -149,14 +149,3 @@
   background-color: color-mix(in srgb, var(--primary-color) 10%, transparent);
   color: var(--primary-color);
 }
-
-/* Кнопка «Добавить вручную» */
-.set_group__item--manual .set_group__item__num {
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-.set_group__item--manual {
-  border-color: color-mix(in srgb, var(--primary-color) 30%, transparent);
-  background-color: color-mix(in srgb, var(--primary-color) 6%, transparent);
-}

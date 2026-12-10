@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isStandaloneMode, isMobileDevice } from '../pwa';
+import { isStandaloneMode } from '../pwa';
 
 describe('isStandaloneMode', () => {
   it('возвращает boolean', () => {
@@ -8,11 +8,5 @@ describe('isStandaloneMode', () => {
 
   it('в jsdom без standalone-режима возвращает false', () => {
     expect(isStandaloneMode()).toBe(false);
-  });
-});
-
-describe('isMobileDevice', () => {
-  it('возвращает boolean', () => {
-    expect(typeof isMobileDevice()).toBe('boolean');
   });
 });

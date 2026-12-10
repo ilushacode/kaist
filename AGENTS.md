@@ -22,15 +22,15 @@ npm run build        # tsc -b && vite build
 
 ## Architecture
 
-- Boot flow is in `src/main.tsx`: `initLogger()` → URL reset handling → SW update gate → render. Routing is `HashRouter` with `/`, `/students`, `/teachers`, `/exams` in `src/App.tsx`.
-- All data is read-only HTTP: `src/api/data.ts` fetches `/data/schedule`, `/data/exams`, `/data/students` (gzip), `src/api/hash.ts` fetches `/api/hash` for cache invalidation. `API_BASE` is hardcoded in `src/config.ts` to production, so `npm run dev` reads live data.
+- Boot flow is in `src/main.tsx`: `initLogger()` → URL reset handling → SW update gate → render. Routing is `HashRouter` with `/`, `/schedule`, `/exams`, `/students`, `/teachers`, and `/tasks`. During a group’s exam session, `/` shows exams and `/schedule` shows the timetable.
+- University datasets are read-only HTTP: `src/api/data.ts` fetches `/data/schedule`, `/data/exams`, `/data/students` (gzip), `src/api/hash.ts` fetches `/api/hash` for cache invalidation. `API_BASE` is hardcoded in `src/config.ts` to production, so `npm run dev` reads live data.
 - Offline flow (`src/hooks/useBootstrap.ts`): read the versioned IndexedDB snapshots first (fall back to legacy keys). Entry requires all three datasets; a complete cache opens the app without waiting for the network. Missing datasets download immediately; hashes only guide refresh of existing datasets. A refresh writes the next-launch snapshot without replacing data in the current view. An empty or invalid response must not overwrite a valid snapshot.
-- Zustand persistence is split: only `groups`, `selectedGroup`, `theme` go to localStorage (persist `version: 9`); schedule/exams/students caches go to IndexedDB via localforage in `src/hooks/useStore.ts`. Any persisted-shape change needs a version bump + `migrate` branch + update `resetAll`/`src/utils/resetApp.ts`.
-- Every network call must accept `AbortSignal`; use `isCancelError` to ignore aborts/timeouts. The default request timeout is 15s (`REQUEST_TIMEOUT_MS`); initial and background dataset downloads use independent 60s network deadlines (`DATA_DOWNLOAD_TIMEOUT_MS`). There is no global loader deadline.
-- PWA update flow (`src/utils/swUpdate.ts`) is intentionally hybrid for iOS: SW first, then build-version check + force reload, with a loop guard. Do not simplify it without device testing.
+- Zustand persistence is split: `groups`, `selectedGroup`, `theme`, `hiddenLessons`, and `lessonTasks` go to localStorage (persist `version: 12`); schedule/exams/students caches go to IndexedDB via localforage in `src/hooks/useStore.ts`. Any persisted-shape change needs a version bump + `migrate` branch + update `resetAll`/`src/utils/resetApp.ts`.
+- Preserve the distinction between a request cancelled by navigation and a request that hit its own timeout. The API client passes an `AbortSignal` to each fetch; bootstrap classifies timeout and transport failures separately. The default request timeout is 15s (`REQUEST_TIMEOUT_MS`); initial and background dataset downloads use independent 60s network deadlines (`DATA_DOWNLOAD_TIMEOUT_MS`). There is no global loader deadline.
+- PWA updates (`src/utils/swUpdate.ts`) reload when a new Service Worker replaces a controller. Startup waits at most 2.5 seconds for the initial check; a worker that remains waiting can trigger one guarded fallback per build and tab. A different saved build version alone does not trigger a reload. Do not simplify this without device testing.
 - `APP_VERSION` comes from `__BUILD_TIME__` generated in `vite.config.ts` at build time. Never edit it manually; SW is disabled in dev.
 - `base: './'` + `HashRouter` are required for static S3 hosting. Do not switch to `BrowserRouter`.
-- Ads are AdFox: placements in `src/config.ts`, widget in `src/components/AdBanner.tsx`; loader in `index.html` is production-only unless `?with-ads` (legacy `?ads=1` also works). Invariants are documented in `docs/ads-technical.md`; read it before touching ads.
+- Ads are AdFox: placements in `src/config.ts`, widget in `src/components/AdBanner.tsx`; loader in `index.html` is production-only unless `?with-ads` (legacy `?ads=1` also works). Ads are not part of the dataset cache. Preserve AdFox placement IDs and keep the existing single home slot shared by the timetable and exam-session home screens.
 
 ## Conventions
 
