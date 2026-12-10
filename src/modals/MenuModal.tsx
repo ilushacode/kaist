@@ -1,6 +1,5 @@
 import { useCalendarDay } from '../hooks/useCalendarDay';
 import { useExamHome } from '../hooks/useExamHome';
-import { SupportCode } from '../components/SupportCode';
 import { useNavigate } from 'react-router-dom';
 import { UserGroup, GraduationCap, BookOpenText, ListTodo, Send } from 'lucide-react';
 import { useStore } from '../hooks/useStore';
@@ -106,7 +105,6 @@ export default function MenuModal() {
           onClick={handleTelegram}
         />
       </div>
-      <SupportCode />
     </div>
   );
 }

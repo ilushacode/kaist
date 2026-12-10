@@ -12,7 +12,6 @@ import {
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
 import { SPRING_MODAL } from '../animations/presets';
 import {
   modalBackdropVariants,
@@ -184,10 +183,13 @@ function ModalSheet({ modal, closeModal }: { modal: ModalState; closeModal: () =
         onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="modal-sheet__drag-handle" aria-hidden="true" />
-        <button ref={closeRef} type="button" className="modal-sheet__close" aria-label="Закрыть окно" onClick={closeModal}>
-          <X size={20} aria-hidden="true" />
-        </button>
+        <button
+          ref={closeRef}
+          type="button"
+          className="modal-sheet__drag-handle"
+          aria-label="Закрыть окно"
+          onClick={closeModal}
+        />
         <div className="modal-sheet__body" ref={bodyRef}
           onScroll={(event) => setBodyAtTop(event.currentTarget.scrollTop <= 0)}>
           <modal.ModalComponent {...modal.props} closeModal={closeModal} />

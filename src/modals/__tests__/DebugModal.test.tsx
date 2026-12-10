@@ -17,6 +17,7 @@ function openUpdatesSection() {
   const title = screen.getByRole('heading', { name: 'КАИСТ' });
   for (let i = 0; i < 5; i += 1) fireEvent.click(title);
 
+  expect(screen.getByRole('button', { name: 'Скопировать ID устройства' })).toBeInTheDocument();
   const section = screen.getByRole('heading', { name: 'Обновлено · МСК' }).closest('section');
   if (!section) throw new Error('В модалке не найден раздел дат обновления');
   return within(section);
