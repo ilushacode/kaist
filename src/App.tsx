@@ -1,3 +1,5 @@
+import { useCalendarDay } from './hooks/useCalendarDay';
+import { useExamHome } from './hooks/useExamHome';
 import { reportIncident } from './utils/diagnostics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -28,25 +30,8 @@ function App() {
   useTheme();
   useStats();
 
-  const [today, setToday] = useState(() => startOfDay(new Date()));
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = () => {
-      clearTimeout(timer);
-      const now = new Date();
-      const next = startOfDay(now);
-      setToday((old) => compareDay(old, next) === 0 ? old : next);
-      timer = setTimeout(refresh, Math.max(1, shiftDate(next, 1).getTime() - now.getTime()));
-    };
-    refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, []);
+  const today = useCalendarDay();
+  const examsOnHome = useExamHome(today);
 
   const location = useLocation();
   const [selectedDate, setSelectedDate] = useState<Date>(today);
@@ -171,27 +156,28 @@ function App() {
     return <SetGroupComponent />;
   }
 
+  const renderSchedule = (isHome: boolean) => (
+    <SchedulePage
+      isHome={isHome}
+      today={today}
+      selectedDate={selectedDate}
+      setSelectedDate={selectDateInSemester}
+      onPrevWeek={handlePrevWeek}
+      onNextWeek={handleNextWeek}
+      canPrev={canPrev}
+      canNext={canNext}
+    />
+  );
+
   return (
     <div className="container">
       <AnimatePresence mode="wait" initial={false}>
         <Routes location={location} key={location.pathname}>
-          <Route
-            path="/"
-            element={
-              <SchedulePage
-                today={today}
-                selectedDate={selectedDate}
-                setSelectedDate={selectDateInSemester}
-                onPrevWeek={handlePrevWeek}
-                onNextWeek={handleNextWeek}
-                canPrev={canPrev}
-                canNext={canNext}
-              />
-            }
-          />
+          <Route path="/" element={examsOnHome ? <ExamsPage isHome /> : renderSchedule(true)} />
+          <Route path="/schedule" element={examsOnHome ? renderSchedule(false) : <Navigate to="/" replace />} />
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/teachers" element={<TeachersPage />} />
-          <Route path="/exams" element={<ExamsPage />} />
+          <Route path="/exams" element={examsOnHome ? <Navigate to="/" replace /> : <ExamsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

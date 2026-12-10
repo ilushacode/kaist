@@ -23,11 +23,12 @@ import '../styles/Schedule.css';
 const EMPTY_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_sleep.png`;
 
 interface ScheduleComponentProps {
+  showHomeAd?: boolean;
   selectedDate: Date;
   onDateChange?: (date: Date) => void;
 }
 
-export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleComponentProps) => {
+export const ScheduleComponent = ({ selectedDate, onDateChange, showHomeAd = true }: ScheduleComponentProps) => {
   const selectedGroup = useStore((s) => s.selectedGroup);
   const scheduleGroups = useStore((s) => s.scheduleGroups);
   const scheduleError = useStore((s) => s.scheduleError);
@@ -206,11 +207,11 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
 
   return (
     <div className="schedule-viewport-wrapper">
-      <AdBanner
+      {showHomeAd && <AdBanner
         placement="schedule-top"
         className="ad-banner--page"
         context={{ building: dayBuilding, group: selectedGroup }}
-      />
+      />}
 
       <ScheduleDateRow selectedDate={selectedDate} onDateChange={onDateChange} />
 

@@ -1,3 +1,5 @@
+import { useCalendarDay } from '../hooks/useCalendarDay';
+import { useExamHome } from '../hooks/useExamHome';
 import { SupportCode } from '../components/SupportCode';
 import { useNavigate } from 'react-router-dom';
 import { UserGroup, GraduationCap, BookOpenText, ListTodo, Send } from 'lucide-react';
@@ -27,6 +29,10 @@ const MAIN_ITEMS: MainItem[] = [
 ];
 
 export default function MenuModal() {
+  const examsOnHome = useExamHome(useCalendarDay());
+  const items = examsOnHome ? MAIN_ITEMS.map((item) => item.path === '/exams'
+    ? { ...item, title: 'Расписание', path: '/schedule' }
+    : item) : MAIN_ITEMS;
   const { openModal, closeModal } = useModal();
   const navigate = useNavigate();
 
@@ -74,7 +80,7 @@ export default function MenuModal() {
       />
 
       <div className="menu-modal__section">
-        {MAIN_ITEMS.map((item, i) => (
+        {items.map((item, i) => (
           <MenuItem
             key={item.title}
             icon={item.icon}
