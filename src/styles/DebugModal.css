@@ -135,34 +135,6 @@
   white-space: nowrap;
 }
 
-/* Специальный стиль для длинных хэшей и дат:
-   разрешаем перенос строки, чтобы ничего не обрезалось. */
-.debug_modal__row--long {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.3rem;
-  align-items: start;
-}
-
-.debug_modal__row--long .debug_modal__row__label {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
-.debug_modal__row--long .debug_modal__row__value--mono {
-  text-align: left;
-  word-break: break-all;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--light-font-color);
-}
-
 /* ─── Акцентная карточка ID устройства ─── */
 
 .debug_modal__device-card {

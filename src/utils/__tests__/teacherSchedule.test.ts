@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   buildTeacherLessons,
   getTeacherLessonsForDate,
-  getTeacherExams,
-  getTeacherSubjects,
   hasLessonsOnDate,
 } from '../teacherSchedule';
-import type { GroupExamRaw, GroupScheduleLesson } from '../../types';
+import type { GroupScheduleLesson } from '../../types';
 
 const TEACHER = 'ИВАНОВ ИВАН ИВАНОВИЧ';
 const OTHER = 'ПЕТРОВ ПЁТР ПЕТРОВИЧ';
@@ -24,55 +22,39 @@ const scheduleGroups: Record<string, GroupScheduleLesson[]> = {
   ],
 };
 
-const examsGroups: Record<string, GroupExamRaw[]> = {
-  '3439': [
-    { s: 'Матан', tm: '10:00', a: '423', b: '3', p: TEACHER, dt: '15.06' },
-  ],
-  '3440': [
-    { s: 'Физика', tm: '09:00', a: '201', b: '2', p: OTHER, dt: '18.06' },
-  ],
-};
-
 describe('buildTeacherLessons', () => {
   it('возвращает [] для пустого имени', () => {
-    expect(buildTeacherLessons('', scheduleGroups, examsGroups)).toEqual([]);
+    expect(buildTeacherLessons('', scheduleGroups)).toEqual([]);
     expect(
-      buildTeacherLessons(null as unknown as string, scheduleGroups, null)
+      buildTeacherLessons(null as unknown as string, scheduleGroups)
     ).toEqual([]);
   });
 
   it('находит занятия преподавателя во всех группах', () => {
-    const refs = buildTeacherLessons(TEACHER, scheduleGroups, null);
+    const refs = buildTeacherLessons(TEACHER, scheduleGroups);
     expect(refs).toHaveLength(5);
     expect(refs.every((r) => r.lesson.p === TEACHER)).toBe(true);
   });
 
   it('не находит чужие занятия', () => {
-    const refs = buildTeacherLessons(OTHER, scheduleGroups, null);
+    const refs = buildTeacherLessons(OTHER, scheduleGroups);
     expect(refs).toHaveLength(1);
-    expect(refs[0].group).toBe('3439');
-  });
-
-  it('учитывает экзамены', () => {
-    const refs = buildTeacherLessons(TEACHER, null, examsGroups);
-    expect(refs).toHaveLength(1);
-    expect(refs[0].isExam).toBe(true);
     expect(refs[0].group).toBe('3439');
   });
 
   it('нормализует имя (регистр, пробелы)', () => {
-    const refs = buildTeacherLessons('  иванов   иван иванович  ', scheduleGroups, null);
+    const refs = buildTeacherLessons('  иванов   иван иванович  ', scheduleGroups);
     expect(refs).toHaveLength(5);
   });
 
   it('работает с null/undefined', () => {
-    expect(buildTeacherLessons(TEACHER, null, null)).toEqual([]);
-    expect(buildTeacherLessons(TEACHER, undefined, undefined)).toEqual([]);
+    expect(buildTeacherLessons(TEACHER, null)).toEqual([]);
+    expect(buildTeacherLessons(TEACHER, undefined)).toEqual([]);
   });
 });
 
 describe('getTeacherLessonsForDate', () => {
-  const refs = buildTeacherLessons(TEACHER, scheduleGroups, examsGroups);
+  const refs = buildTeacherLessons(TEACHER, scheduleGroups);
   const monday = new Date(2025, 8, 8);
   monday.setHours(0, 0, 0, 0);
 
@@ -89,11 +71,6 @@ describe('getTeacherLessonsForDate', () => {
     expect(getTeacherLessonsForDate(refs, saturday)).toEqual([]);
   });
 
-  it('исключает экзамены', () => {
-    const result = getTeacherLessonsForDate(refs, monday);
-    expect(result.every((r) => !r.isExam)).toBe(true);
-  });
-
   it('сортирует по времени', () => {
     const tuesday = new Date(2025, 8, 16);
     tuesday.setHours(0, 0, 0, 0);
@@ -103,24 +80,8 @@ describe('getTeacherLessonsForDate', () => {
   });
 });
 
-describe('getTeacherExams', () => {
-  const refs = buildTeacherLessons(TEACHER, scheduleGroups, examsGroups);
-
-  it('возвращает только экзамены', () => {
-    const exams = getTeacherExams(refs);
-    expect(exams).toHaveLength(1);
-    expect(exams[0].isExam).toBe(true);
-    expect(exams[0].subject).toBe('Матан');
-  });
-
-  it('возвращает [] если экзаменов нет', () => {
-    const refsNoExam = buildTeacherLessons(TEACHER, scheduleGroups, null);
-    expect(getTeacherExams(refsNoExam)).toEqual([]);
-  });
-});
-
 describe('hasLessonsOnDate', () => {
-  const refs = buildTeacherLessons(TEACHER, scheduleGroups, null);
+  const refs = buildTeacherLessons(TEACHER, scheduleGroups);
   const monday = new Date(2025, 8, 8);
   monday.setHours(0, 0, 0, 0);
   const saturday = new Date(2025, 8, 20);
@@ -132,25 +93,5 @@ describe('hasLessonsOnDate', () => {
 
   it('false для пустого дня', () => {
     expect(hasLessonsOnDate(refs, saturday)).toBe(false);
-  });
-
-  it('игнорирует экзамены', () => {
-    const examRefs = buildTeacherLessons(TEACHER, null, examsGroups);
-    expect(hasLessonsOnDate(examRefs, monday)).toBe(false);
-  });
-});
-
-describe('getTeacherSubjects', () => {
-  it('возвращает уникальные предметы, отсортированные', () => {
-    const refs = buildTeacherLessons(TEACHER, scheduleGroups, examsGroups);
-    const subjects = getTeacherSubjects(refs);
-    expect(subjects).toContain('Матан');
-    expect(subjects).toContain('Физика');
-    expect(subjects).toContain('Тервер');
-    expect(subjects).not.toContain('Химия');
-  });
-
-  it('возвращает [] если предметов нет', () => {
-    expect(getTeacherSubjects([])).toEqual([]);
   });
 });

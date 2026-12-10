@@ -150,8 +150,6 @@ export const isTodayDay = (value: string, anchor?: Date): boolean => {
   return date !== null && compareDay(date, new Date()) === 0;
 };
 
-export const todayStamp = (): string => formatISO(new Date());
-
 /* ─── Промежутки между парами ───────────────────────────────── */
 
 /** Длительность одной пары (минуты). */

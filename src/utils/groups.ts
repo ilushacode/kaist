@@ -16,6 +16,3 @@ export const searchGroups = (
   );
   return limit > 0 ? found.slice(0, limit) : found;
 };
-
-export const normalizeGroupInput = (raw: string | null | undefined): string =>
-  String(raw ?? '').replace(/\D/g, '').slice(0, 4);

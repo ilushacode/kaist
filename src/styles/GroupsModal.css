@@ -177,12 +177,6 @@
   font-weight: 600;
 }
 
-/* Кнопка «Добавить вручную» — акцентный цвет */
-.groups_modal__item--manual .groups_modal__item__num {
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
 /* --- Действие справа (плюс / галочка / крестик) --- */
 
 .groups_modal__item__action {

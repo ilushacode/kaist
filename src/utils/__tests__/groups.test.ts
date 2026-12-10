@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { listGroups, searchGroups, normalizeGroupInput } from '../groups';
+import { listGroups, searchGroups } from '../groups';
 
 const mockGroups = {
   '3439': [],
@@ -30,17 +30,5 @@ describe('searchGroups', () => {
   it('пустой запрос — пустой результат', () => {
     expect(searchGroups(mockGroups, '')).toEqual([]);
     expect(searchGroups(mockGroups, '   ')).toEqual([]);
-  });
-});
-
-describe('normalizeGroupInput', () => {
-  it('оставляет только цифры', () => {
-    expect(normalizeGroupInput('34a39')).toBe('3439');
-  });
-  it('обрезает до 4 символов', () => {
-    expect(normalizeGroupInput('123456')).toBe('1234');
-  });
-  it('для null возвращает пустую строку', () => {
-    expect(normalizeGroupInput(null)).toBe('');
   });
 });

@@ -1,10 +1,9 @@
-import type { GroupExamRaw, GroupScheduleLesson, Lesson } from '../types';
+import type { GroupScheduleLesson, Lesson } from '../types';
 import { isLessonOnDate, mapLesson } from './schedule';
 
 export interface TeacherLessonRef {
   group: string;
   lesson: GroupScheduleLesson;
-  isExam: boolean;
 }
 
 export interface CollapsedTeacherLesson {
@@ -14,14 +13,11 @@ export interface CollapsedTeacherLesson {
   building: string;
   room: string;
   groups: string[];
-  dates: string[];
-  isExam: boolean;
 }
 
 export const buildTeacherLessons = (
   teacherName: string,
-  scheduleGroups: Record<string, GroupScheduleLesson[]> | null | undefined,
-  examsGroups: Record<string, GroupExamRaw[]> | null | undefined
+  scheduleGroups: Record<string, GroupScheduleLesson[]> | null | undefined
 ): TeacherLessonRef[] => {
   const target = normalizeTeacherName(teacherName);
   if (!target) return [];
@@ -33,21 +29,7 @@ export const buildTeacherLessons = (
       if (!Array.isArray(lessons)) continue;
       for (const lesson of lessons) {
         if (normalizeTeacherName(lesson.p) !== target) continue;
-        refs.push({ group, lesson, isExam: false });
-      }
-    }
-  }
-
-  if (examsGroups) {
-    for (const [group, exams] of Object.entries(examsGroups)) {
-      if (!Array.isArray(exams)) continue;
-      for (const exam of exams) {
-        if (normalizeTeacherName(exam.p) !== target) continue;
-        refs.push({
-          group,
-          lesson: examToLesson(exam),
-          isExam: true,
-        });
+        refs.push({ group, lesson });
       }
     }
   }
@@ -63,7 +45,6 @@ export const hasLessonsOnDate = (
   date: Date
 ): boolean => {
   for (const ref of refs) {
-    if (ref.isExam) continue;
     if (isLessonOnDate(ref.lesson, date)) return true;
   }
   return false;
@@ -73,54 +54,17 @@ export const getTeacherLessonsForDate = (
   refs: TeacherLessonRef[],
   date: Date
 ): CollapsedTeacherLesson[] => {
-  const filtered = refs.filter(
-    (ref) => !ref.isExam && isLessonOnDate(ref.lesson, date)
-  );
+  const filtered = refs.filter(({ lesson }) => isLessonOnDate(lesson, date));
   return collapseLessons(filtered);
-};
-
-export const getTeacherExams = (
-  refs: TeacherLessonRef[]
-): CollapsedTeacherLesson[] => {
-  const exams = refs.filter((ref) => ref.isExam);
-  return collapseLessons(exams);
-};
-
-export const getTeacherSubjects = (refs: TeacherLessonRef[]): string[] => {
-  const set = new Set<string>();
-  for (const ref of refs) {
-    const s = (ref.lesson.s ?? '').trim();
-    if (s) set.add(s);
-  }
-  return [...set].sort((a, b) => a.localeCompare(b, 'ru'));
 };
 
 const normalizeTeacherName = (raw: string | null | undefined): string =>
   String(raw ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 
-const examToLesson = (exam: GroupExamRaw): GroupScheduleLesson => {
-  const rawDates = exam.ds ?? exam.dt ?? exam.dates;
-  const dates = Array.isArray(rawDates)
-    ? rawDates
-    : typeof rawDates === 'string' && rawDates
-      ? [rawDates]
-      : [];
-  return {
-    d: '',
-    t: exam.tm ?? exam.time ?? '',
-    s: exam.s ?? exam.subject ?? '',
-    k: 'exam',
-    p: exam.p ?? exam.teacher ?? '',
-    a: exam.a ?? exam.room ?? '',
-    b: exam.b ?? exam.building ?? '',
-    ds: dates,
-  };
-};
-
 const collapseLessons = (refs: TeacherLessonRef[]): CollapsedTeacherLesson[] => {
   const map = new Map<string, CollapsedTeacherLesson>();
 
-  for (const { group, lesson, isExam } of refs) {
+  for (const { group, lesson } of refs) {
     const mapped: Lesson = mapLesson(lesson);
     const key = [
       mapped.time,
@@ -128,7 +72,6 @@ const collapseLessons = (refs: TeacherLessonRef[]): CollapsedTeacherLesson[] => 
       mapped.building,
       mapped.room,
       mapped.dates.join(','),
-      isExam ? 'exam' : 'lesson',
     ].join('|');
 
     const existing = map.get(key);
@@ -142,8 +85,6 @@ const collapseLessons = (refs: TeacherLessonRef[]): CollapsedTeacherLesson[] => 
         building: mapped.building,
         room: mapped.room,
         groups: [group],
-        dates: mapped.dates,
-        isExam,
       });
     }
   }

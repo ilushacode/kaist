@@ -14,30 +14,20 @@ const LESSON_DURATION_MIN = 90;
 
 interface TeacherLessonCardProps {
   item: CollapsedTeacherLesson;
-  date?: Date;
-  compact?: boolean;
+  date: Date;
 }
 
 export const TeacherLessonCard = ({
   item,
   date,
-  compact = false,
 }: TeacherLessonCardProps) => {
   const end = addMinutes(item.time, LESSON_DURATION_MIN);
 
-  const isActive =
-    !compact && date && !item.isExam
-      ? isLessonNow(date, item.time, end)
-      : false;
-
-  const isPast =
-    !compact && date && !item.isExam
-      ? isLessonPast(date, end)
-      : false;
+  const isActive = isLessonNow(date, item.time, end);
+  const isPast = isLessonPast(date, end);
 
   const className = [
     'teacher_lesson',
-    compact && 'teacher_lesson--compact',
     isActive && 'teacher_lesson--active',
     isPast && 'teacher_lesson--past',
   ]
@@ -50,7 +40,7 @@ export const TeacherLessonCard = ({
         <span className="teacher_lesson__time">
           {stripLeadingZero(item.time)}
         </span>
-        {!compact && item.type && (
+        {item.type && (
           <span className="teacher_lesson__type">
             {getLessonTypeLabel(item.type)}
           </span>
@@ -76,15 +66,6 @@ export const TeacherLessonCard = ({
             <span className="teacher_lesson__meta__text teacher_lesson__meta__text--groups">
               {item.groups.join(', ')}
             </span>
-          </span>
-        )}
-        {compact && item.dates.length > 0 && (
-          <span className="teacher_lesson__dates">
-            {item.dates.map((d, i) => (
-              <span key={i} className="teacher_lesson__date">
-                {d}
-              </span>
-            ))}
           </span>
         )}
       </div>
