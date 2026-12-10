@@ -26,8 +26,8 @@ export default function LessonModal({ lesson, group, date }: LessonModalProps) {
   const selectedGroup = useStore((s) => s.selectedGroup);
 
   const flowGroups = useMemo(() => {
-    return getLessonGroups(scheduleGroups, lesson);
-  }, [scheduleGroups, lesson]);
+    return getLessonGroups(scheduleGroups, lesson, date);
+  }, [scheduleGroups, lesson, date]);
 
   const showGroups = flowGroups.length > 1;
 
@@ -68,18 +68,18 @@ export default function LessonModal({ lesson, group, date }: LessonModalProps) {
         <section className="lesson_modal__section">
           <h3 className="lesson_modal__section__label">Даты занятий</h3>
           <div className="lesson_modal__dates">
-            {dates.map((date, i) => (
+            {dates.map((occurrence, i) => (
               <span
                 key={`dates_${i}`}
                 className={[
                   'lesson_modal__date',
-                  isPastDay(date) && 'lesson_modal__date--past',
-                  isTodayDay(date) && 'lesson_modal__date--today',
+                  isPastDay(occurrence, date) && 'lesson_modal__date--past',
+                  isTodayDay(occurrence, date) && 'lesson_modal__date--today',
                 ]
                   .filter(Boolean)
                   .join(' ')}
               >
-                {date}
+                {occurrence}
               </span>
             ))}
           </div>

@@ -4,6 +4,7 @@ import { fetchHashes, type AppHashes } from '../api/hash';
 import { fetchSchedule, fetchExams, fetchStudents, type DataResult } from '../api/data';
 import { HttpError } from '../api/client';
 import { DATA_DOWNLOAD_TIMEOUT_MS } from '../config';
+import { reportIncident, type FailureReason } from '../utils/diagnostics';
 import { hasGroupData } from '../utils/groupData';
 
 const CACHE_LOAD_TIMEOUT_MS = 10_000;
@@ -11,7 +12,7 @@ const HASH_TIMEOUT_MS = 5_000;
 
 type Failure = 'error' | 'timeout';
 type BootstrapStatus = 'loading' | 'ready' | Failure;
-type FailureCode = 'timeout' | 'transport' | 'aborted' | 'invalid_payload' | 'unexpected' | `http_${number}`;
+type FailureCode = FailureReason;
 type FailureRecord = { section: keyof AppHashes | 'hash'; code: FailureCode };
 
 class InvalidDatasetError extends Error {}
@@ -27,14 +28,15 @@ function failureCode(error: unknown): FailureCode {
   return 'unexpected';
 }
 
-function reportFailures(mode: 'blocked' | 'background', failures: FailureRecord[]) {
-  // Не передаём тексты исключений: парсер может включить в них часть ответа.
-  const relevant = mode === 'blocked' ? failures : failures.filter(({ code }) =>
-    code !== 'timeout' && code !== 'transport' && code !== 'aborted'
-  );
-  if (relevant.length > 0) {
-    console.warn(`[kaist-data] ${mode}: ${relevant.map(({ section, code }) => `${section}=${code}`).join(', ')}`);
-  }
+function reportFailures(
+  mode: 'blocked' | 'background',
+  failures: FailureRecord[],
+  context: { cache: 'none' | 'partial' | 'full'; elapsedMs: number; attempt?: number },
+) {
+  if (failures.length) reportIncident(mode === 'blocked' ? 'bootstrap.blocked' : 'refresh.failed', {
+    ...context,
+    failures: Object.fromEntries(failures.map(({ section, code }) => [section, code])),
+  });
 }
 
 export default function useBootstrap(): BootstrapStatus {
@@ -52,10 +54,16 @@ export default function useBootstrap(): BootstrapStatus {
     const cacheController = new AbortController();
     const { signal } = controller;
 
+    const started = performance.now();
+    const elapsed = () => performance.now() - started;
+
     async function run() {
       const firstAttempt = !cacheChecked.current;
       if (firstAttempt) {
-        const cacheTimer = setTimeout(() => cacheController.abort(), CACHE_LOAD_TIMEOUT_MS);
+        const cacheTimer = setTimeout(() => {
+          reportIncident('cache.read_timeout', { elapsedMs: elapsed() });
+          cacheController.abort();
+        }, CACHE_LOAD_TIMEOUT_MS);
         try {
           await Promise.race([
             useStore.getState().loadHeavyCache(cacheController.signal),
@@ -75,6 +83,8 @@ export default function useBootstrap(): BootstrapStatus {
       const examsCached = hasGroupData(s.examsGroups);
       const studentsCached = hasGroupData(s.studentsGroups);
       const haveCache = scheduleCached || examsCached || studentsCached;
+
+      const cache = scheduleCached && examsCached && studentsCached ? 'full' : haveCache ? 'partial' : 'none';
 
       useStore.setState({
         scheduleLoading: !scheduleCached, scheduleError: false,
@@ -140,19 +150,24 @@ export default function useBootstrap(): BootstrapStatus {
       const collect = (results: (FailureRecord | null)[]) =>
         results.filter((result): result is FailureRecord => result !== null);
       void Promise.all([hashes.then(({ failure }) => failure), ...background]).then((results) => {
-        if (!signal.aborted) reportFailures('background', collect(results));
+        if (!signal.aborted) reportFailures('background', collect(results), { cache, elapsedMs: elapsed() });
       });
 
       const failures = collect(await Promise.all(required));
       if (!signal.aborted) {
-        reportFailures('blocked', failures);
+        reportFailures('blocked', failures, { cache, elapsedMs: elapsed(), attempt: retry + 1 });
+        if (retry > 0 && !failures.length) reportIncident('bootstrap.recovered', {
+          cache, elapsedMs: elapsed(), attempt: retry + 1,
+        });
         setFinished({ retry, failure: failures.some(({ code }) => code === 'timeout') ? 'timeout' : 'error' });
       }
     }
 
     void run().catch((error: unknown) => {
       if (!signal.aborted) {
-        console.warn(`[kaist-data] blocked: bootstrap=${failureCode(error)}`);
+        reportIncident('bootstrap.blocked', {
+          failures: { bootstrap: failureCode(error) }, elapsedMs: elapsed(), attempt: retry + 1,
+        });
         setFinished({ retry, failure: 'error' });
       }
     });

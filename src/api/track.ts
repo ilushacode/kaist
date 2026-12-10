@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { API_BASE, TRACK_TIMEOUT_MS } from '../config';
 import { getOrCreateDeviceId } from '../utils/deviceId';
 import type { Theme } from '../types';
@@ -23,7 +24,7 @@ export interface TrackPayload {
  */
 export const trackLaunch = (theme: Theme, groups: string[]): void => {
   if (typeof fetch === 'undefined') {
-    console.warn('[track] fetch недоступен');
+    reportIncident('analytics.failed', { reason: 'transport' });
     return;
   }
 
@@ -35,7 +36,7 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
       groups: Array.isArray(groups) ? groups.filter(Boolean) : [],
     };
   } catch (err) {
-    console.warn('[track] failed to build payload', err);
+    reportIncident('analytics.failed', { reason: 'unexpected', error: err });
     return;
   }
 
@@ -60,7 +61,7 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
     })
       .then((res) => {
         if (res.ok) console.debug('[track] response', res.status);
-        else console.warn(`[track] HTTP ${res.status}`);
+        else reportIncident('analytics.failed', { reason: `http_${res.status}` });
         // Тело не нужно — освобождаем ресурсы.
         if (res.body) {
           res.body.cancel?.().catch(() => {});
@@ -68,13 +69,13 @@ export const trackLaunch = (theme: Theme, groups: string[]): void => {
       })
       .catch(() => {
         // Отправка статистики не мешает пользователю; сеть может быть недоступна.
-        console.debug('[track] transport unavailable');
+        reportIncident('analytics.failed', { reason: controller?.signal.aborted ? 'timeout' : 'transport' });
       })
       .finally(() => {
         if (timer) clearTimeout(timer);
       });
   } catch (err) {
     if (timer) clearTimeout(timer);
-    console.warn('[track] fetch threw synchronously', err);
+    reportIncident('analytics.failed', { reason: 'unexpected', error: err });
   }
 };

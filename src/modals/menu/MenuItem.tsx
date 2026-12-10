@@ -36,7 +36,9 @@ export const MenuItem = memo(function MenuItem({
   clickable = true,
 }: MenuItemProps) {
   return (
-    <motion.div
+    <motion.button
+      type="button"
+      disabled={!clickable}
       className={'menu-modal__item' + (clickable ? ' menu-modal__item--clickable' : '')}
       onClick={onClick}
       {...cascade(index)}
@@ -60,6 +62,6 @@ export const MenuItem = memo(function MenuItem({
           <ChevronRight size={16} strokeWidth={2.4} />
         </span>
       )}
-    </motion.div>
+    </motion.button>
   );
 });

@@ -1,3 +1,4 @@
+import { SupportCode } from '../components/SupportCode';
 import { useNavigate } from 'react-router-dom';
 import { UserGroup, GraduationCap, BookOpenText, ListTodo, Send } from 'lucide-react';
 import { useStore } from '../hooks/useStore';
@@ -62,6 +63,7 @@ export default function MenuModal() {
 
   return (
     <div className="menu-modal">
+      <h2 className="menu-modal__accessible-title">Меню</h2>
       <GroupSelector
         groups={groups}
         selectedGroup={selectedGroup}
@@ -98,6 +100,7 @@ export default function MenuModal() {
           onClick={handleTelegram}
         />
       </div>
+      <SupportCode />
     </div>
   );
 }

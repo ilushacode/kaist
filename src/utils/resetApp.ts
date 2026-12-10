@@ -1,3 +1,4 @@
+import { reportIncident } from './diagnostics';
 import { useStore } from '../hooks/useStore';
 
 /**
@@ -18,7 +19,7 @@ async function clearCachesOnly(): Promise<void> {
       console.log('[Reset] Caches cleared:', cacheNames);
     }
   } catch (err) {
-    console.warn('[Reset] clearCachesOnly failed', err);
+    reportIncident('reset.failed', { operation: 'cache_storage', error: err });
   }
 }
 
@@ -33,7 +34,7 @@ async function clearEverything(): Promise<void> {
   try {
     await useStore.getState().resetAll();
   } catch (err) {
-    console.warn('[Reset] resetAll failed', err);
+    reportIncident('reset.failed', { operation: 'user_data', error: err });
   }
 
   // 3. Остальные ключи localStorage
@@ -44,8 +45,8 @@ async function clearEverything(): Promise<void> {
     localStorage.removeItem('kaist-app-v5');
     localStorage.removeItem('kaist-app-version');
     localStorage.removeItem('kaist-force-reload-flag');
-  } catch {
-    /* noop */
+  } catch (error) {
+    reportIncident('storage.reset_failed', { operation: 'preferences', error });
   }
 
   // ВАЖНО: 'kaist-device-id' намеренно НЕ трогаем.
@@ -62,16 +63,13 @@ export async function handleResetFromUrl(): Promise<boolean> {
 
   if (!mode) return false;
 
-  console.log(`[Reset] Triggered from URL: reset=${mode}`);
+  if (mode !== 'cache' && mode !== 'all') return false;
 
   try {
     if (mode === 'cache') {
       await clearCachesOnly();
     } else if (mode === 'all') {
       await clearEverything();
-    } else {
-      console.warn(`[Reset] Unknown reset mode: ${mode}`);
-      return false;
     }
 
     // Небольшая задержка — iOS иногда нужно время, чтобы завершить операции.
@@ -83,7 +81,7 @@ export async function handleResetFromUrl(): Promise<boolean> {
     window.location.replace(url.toString());
     return true;
   } catch (err) {
-    console.error('[Reset] Failed', err);
+    reportIncident('reset.failed', { operation: mode, error: err });
     return false;
   }
 }

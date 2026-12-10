@@ -1,3 +1,5 @@
+let volatileId: string | undefined;
+
 const DEVICE_ID_KEY = 'kaist-device-id';
 
 /**
@@ -73,6 +75,8 @@ export const getOrCreateDeviceId = (): string => {
     /* localStorage недоступен — пойдём по пути генерации */
   }
 
+  if (volatileId) return volatileId;
+
   // Комбинируем отпечаток устройства с текущим временем и случайностью.
   // Время + random гарантируют уникальность даже при одинаковых устройствах,
   // а отпечаток делает ID стабильным на одном устройстве при повторной
@@ -89,7 +93,7 @@ export const getOrCreateDeviceId = (): string => {
   try {
     localStorage.setItem(DEVICE_ID_KEY, id);
   } catch {
-    /* noop — работаем с in-memory ID */
+    volatileId = id;
   }
 
   return id;

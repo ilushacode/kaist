@@ -1,18 +1,37 @@
+import { reportIncident } from '../utils/diagnostics';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Plus } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useStore, type LessonTask } from '../hooks/useStore';
 import { useLongPress } from '../hooks/useLongPress';
 
+const unsavedDrafts = new Map<string, string>();
+
 export function LessonTasks({ group, lessonKey }: { group: string; lessonKey: string }) {
   const tasks = useStore((s) => s.lessonTasks[group]?.[lessonKey]);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const draftKey = JSON.stringify([group, lessonKey]);
+  const [draft, setDraft] = useState<string | null>(() => unsavedDrafts.get(draftKey) ?? null);
+  const storageError = 'Не удалось сохранить задачи на устройстве. Попробуйте ещё раз.';
+  const [error, setError] = useState(() => unsavedDrafts.has(draftKey) ? storageError : '');
   const input = useRef<HTMLTextAreaElement>(null);
   const reducedMotion = useReducedMotion();
-  const save = (next: LessonTask[]) => {
-    setError(useStore.getState().setLessonTasks(group, lessonKey, next)
-      ? '' : 'Не удалось сохранить задачи на устройстве. Попробуйте ещё раз.');
+  const save = (update: (current: LessonTask[]) => LessonTask[]) => {
+    const saved = useStore.getState().setLessonTasks(group, lessonKey, update);
+    setError(saved ? '' : storageError);
+    return saved;
+  };
+  const saveDraft = () => {
+    if (draft === null) return;
+    const text = draft.trim();
+    if (text) {
+      const task = { id: crypto.randomUUID(), text };
+      if (!save((current) => [task, ...current])) {
+        unsavedDrafts.set(draftKey, draft);
+        return;
+      }
+    }
+    unsavedDrafts.delete(draftKey);
+    setDraft(null);
   };
   const editing = draft !== null;
   useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
@@ -40,12 +59,15 @@ export function LessonTasks({ group, lessonKey }: { group: string; lessonKey: st
               field.value = previous;
             }
             setDraft(field.value);
+            if (unsavedDrafts.has(draftKey)) unsavedDrafts.set(draftKey, field.value);
             field.style.height = `${Math.min(field.scrollHeight, lineHeight * 3 + 24)}px`;
           }}
-          onBlur={() => {
-            if (draft.trim()) save([{ id: crypto.randomUUID(), text: draft.trim() }, ...(tasks ?? [])]);
-            setDraft(null);
-          }} />
+          onBlur={saveDraft} />
+      )}
+      {draft !== null && error === storageError && (
+        <button type="button" className="lesson_tasks__add"
+          onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }}
+          onClick={saveDraft}>Повторить сохранение</button>
       )}
       <div className="lesson_tasks__list">
         <AnimatePresence initial={false}>
@@ -53,7 +75,7 @@ export function LessonTasks({ group, lessonKey }: { group: string; lessonKey: st
             <motion.div key={task.id} layout={!reducedMotion} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
               exit={{ opacity: 0, height: 0, marginBottom: 0, scale: reducedMotion ? 1 : 0.97 }}
               transition={{ duration: reducedMotion ? 0 : 0.2 }} className="lesson_tasks__wrapper">
-              <TaskCard task={task} onDelete={() => save((useStore.getState().lessonTasks[group]?.[lessonKey] ?? []).filter((item) => item.id !== task.id))}
+              <TaskCard task={task} onDelete={() => save((current) => current.filter((item) => item.id !== task.id))}
                 onError={setError} />
             </motion.div>
           ))}
@@ -84,7 +106,10 @@ function TaskCard({ task, onDelete, onError }: { task: LessonTask; onDelete: () 
             setCopied(true);
             if (timer.current) clearTimeout(timer.current);
             timer.current = setTimeout(() => setCopied(false), 2000);
-          } catch { onError('Не удалось скопировать задачу. Попробуйте ещё раз.'); }
+          } catch (error) {
+            reportIncident('clipboard.failed', { operation: 'tasks', error });
+            onError('Не удалось скопировать задачу. Попробуйте ещё раз.');
+          }
         }}>
         {copied ? <Check size={16} /> : <Copy size={16} />}
       </button>

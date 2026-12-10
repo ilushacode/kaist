@@ -98,6 +98,10 @@ describe('searchTeachers', () => {
     { teacher: 'ЁЖИКОВ А.А.', departments: [], subjects: [], groups: ['3100'] },
   ];
 
+  it('не превращает смешанный запрос в номер группы', () => {
+    expect(searchTeachers(entries, 'неттакого3439')).toEqual([]);
+  });
+
   it('пустой запрос — пустой результат', () => {
     expect(searchTeachers(entries, '')).toEqual([]);
     expect(searchTeachers(entries, '   ')).toEqual([]);

@@ -73,7 +73,7 @@ describe('buildTeacherLessons', () => {
 
 describe('getTeacherLessonsForDate', () => {
   const refs = buildTeacherLessons(TEACHER, scheduleGroups, examsGroups);
-  const monday = new Date(2025, 8, 15);
+  const monday = new Date(2025, 8, 8);
   monday.setHours(0, 0, 0, 0);
 
   it('фильтрует по дню недели и схлопывает дубли у разных групп', () => {
@@ -121,7 +121,7 @@ describe('getTeacherExams', () => {
 
 describe('hasLessonsOnDate', () => {
   const refs = buildTeacherLessons(TEACHER, scheduleGroups, null);
-  const monday = new Date(2025, 8, 15);
+  const monday = new Date(2025, 8, 8);
   monday.setHours(0, 0, 0, 0);
   const saturday = new Date(2025, 8, 20);
   saturday.setHours(0, 0, 0, 0);

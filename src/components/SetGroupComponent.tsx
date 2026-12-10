@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, ArrowRight } from 'lucide-react';
 import { useStore } from '../hooks/useStore';
-import { searchGroups, normalizeGroupInput } from '../utils/groups';
+import { searchGroups } from '../utils/groups';
 import type { ChangeEvent, FormEvent } from 'react';
 import '../styles/SetGroup.css';
 
@@ -33,6 +33,7 @@ export const SetGroupComponent = () => {
 
   const handlePick = (groupNumber: string) => {
     addGroup(groupNumber, { requireKnown: true });
+    if (!useStore.getState().groups.includes(groupNumber)) return;
     selectGroup(groupNumber);
     setQuery('');
   };
@@ -45,7 +46,7 @@ export const SetGroupComponent = () => {
   };
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setQuery(normalizeGroupInput(e.target.value));
+    setQuery(e.target.value);
   };
 
   const trimmedQuery = query.trim();
@@ -70,10 +71,11 @@ export const SetGroupComponent = () => {
             <input
               className="set_group__input"
               type="text"
-              inputMode="numeric"
+              inputMode="text"
               autoComplete="off"
-              maxLength={4}
+              maxLength={80}
               placeholder="Номер группы"
+            aria-label="Номер группы"
               value={query}
               onChange={handleChange}
               autoFocus

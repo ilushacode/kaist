@@ -122,7 +122,7 @@ export const searchTeachers = (
   const raw = String(query ?? '').trim();
   if (raw.length < 1) return [];
   const needle = normalizeForSearch(raw);
-  const groupNeedle = raw.replace(/\D/g, '');
+  const groupNeedle = /^\d{1,4}$/.test(raw) ? raw : '';
 
   const scored: Array<{ entry: TeacherEntry; score: number }> = [];
 
@@ -138,8 +138,7 @@ export const searchTeachers = (
       else bestScore = 2;
     }
 
-    // Совпадение по номеру группы — только если в запросе есть цифры
-    // и он не длиннее 4 символов (номера групп в вузе 4-значные).
+    // Не отбрасываем текст запроса, даже если в нём встречаются цифры.
     if (groupNeedle.length > 0 && groupNeedle.length <= 4) {
       for (const g of entry.groups) {
         if (g.startsWith(groupNeedle)) {

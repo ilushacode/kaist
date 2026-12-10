@@ -75,7 +75,7 @@
 .group_modal__item {
   position: relative;
   display: grid;
-  grid-template-columns: 1.1rem 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
   /* Компактная строка. */
@@ -89,6 +89,23 @@
   box-sizing: border-box;
   transition: background-color 0.15s ease;
 }
+
+.group_modal__item__select {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
 
 /* Разделитель между строками — тонкая линия под каждой, кроме последней. */
 .group_modal__item + .group_modal__item::before {

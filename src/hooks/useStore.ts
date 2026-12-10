@@ -1,7 +1,9 @@
+import { reportIncident } from '../utils/diagnostics';
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import localforage from 'localforage';
 import { hasGroupData } from '../utils/groupData';
+import { normalizeGroupId } from '../utils/groupId';
 import type {
   GroupExamRaw,
   GroupScheduleLesson,
@@ -46,9 +48,6 @@ interface StudentsCache {
   updatedAt: string | null;
 }
 
-// Счётчик позволяет действию задачи сообщить об ошибке синхронной записи.
-let storageWriteFailures = 0;
-
 export interface LessonTask { id: string; text: string }
 
 export const getLessonTaskKey = (lesson: Lesson, date: Date): string =>
@@ -61,19 +60,16 @@ const localStorageAdapter: StateStorage = {
   getItem: (name) => {
     try {
       const value = localStorage.getItem(name);
-      return value ? JSON.parse(value) : null;
-    } catch {
+      if (!value) return null;
+      const decoded: unknown = JSON.parse(value);
+      return typeof decoded === 'string' ? decoded : value;
+    } catch (error) {
+      reportIncident('storage.read_failed', { operation: 'preferences', error });
       return null;
     }
   },
-  setItem: (name, value) => {
-    try {
-      localStorage.setItem(name, JSON.stringify(value));
-    } catch (e) {
-      storageWriteFailures += 1;
-      console.warn('localStorage setItem failed:', e);
-    }
-  },
+  // Persist is used for hydration only. Transient changes must never write an old snapshot.
+  setItem: () => {},
   removeItem: (name) => {
     try {
       localStorage.removeItem(name);
@@ -83,49 +79,53 @@ const localStorageAdapter: StateStorage = {
   },
 };
 
+type CacheSection = 'schedule' | 'exams' | 'students';
+
 const indexedDBAdapter = {
-  getItem: async <T>(name: string): Promise<T | null> => {
+  getItem: async <T>(name: string, operation: CacheSection): Promise<T | null> => {
     try {
       const value = await localforage.getItem<T>(name);
       return value ?? null;
-    } catch {
+    } catch (error) {
+      reportIncident('cache.read_failed', { operation, error });
       return null;
     }
   },
-  setItem: async <T>(name: string, value: T): Promise<void> => {
+  setItem: async <T>(name: string, value: T, operation: CacheSection): Promise<void> => {
     try {
       await localforage.setItem(name, value);
     } catch (e) {
-      console.warn('IndexedDB setItem failed:', e);
+      reportIncident('cache.write_failed', { operation, error: e });
     }
   },
   removeItem: async (name: string): Promise<void> => {
     try {
       await localforage.removeItem(name);
-    } catch {
-      /* noop */
+    } catch (error) {
+      reportIncident('storage.reset_failed', { operation: 'cache', error });
     }
   },
 };
 
 // Если новый снимок есть, старый большой файл даже не читаем.
 async function readDatasetCache<T extends { groups: unknown }>(
-  key: string, signal?: AbortSignal
+  key: string, section: CacheSection, signal?: AbortSignal
 ): Promise<T | null> {
-  const next = await indexedDBAdapter.getItem<T>(nextCacheKey(key));
+  const next = await indexedDBAdapter.getItem<T>(nextCacheKey(key), section);
   if (signal?.aborted) return null;
   if (next && hasGroupData(next.groups)) return next;
-  return indexedDBAdapter.getItem<T>(key);
+  const previous = await indexedDBAdapter.getItem<T>(key, section);
+  if (!signal?.aborted && (next || (previous && !hasGroupData(previous.groups)))) {
+    reportIncident('cache.invalid_snapshot', { operation: section });
+  }
+  return previous;
 }
-
-const sanitizeGroup = (raw: unknown): string =>
-  String(raw ?? '').replace(/\D/g, '').slice(0, 4);
 
 export interface StoreState {
   hiddenLessons: Record<string, Record<string, true>>;
-  toggleLessonHidden: (group: string, seriesKey: string) => void;
+  toggleLessonHidden: (group: string, seriesKey: string, hidden?: boolean) => boolean;
   lessonTasks: Record<string, Record<string, LessonTask[]>>;
-  setLessonTasks: (group: string, key: string, tasks: LessonTask[]) => boolean;
+  setLessonTasks: (group: string, key: string, tasks: LessonTask[] | ((current: LessonTask[]) => LessonTask[])) => boolean;
   groups: string[];
   selectedGroup: string | null;
 
@@ -175,34 +175,81 @@ export interface StoreState {
   resetAll: () => Promise<void>;
 }
 
+const STORAGE_VERSION = 12;
+type Preferences = Pick<StoreState, 'hiddenLessons' | 'lessonTasks' | 'groups' | 'selectedGroup' | 'theme'>;
+
+const emptyPreferences = (): Preferences => ({
+  hiddenLessons: {}, lessonTasks: {}, groups: [], selectedGroup: null, theme: 'auto',
+});
+
+function preferences(state: Partial<Preferences> | undefined): Preferences {
+  return { ...emptyPreferences(), ...Object.fromEntries(
+    Object.keys(emptyPreferences()).filter((key) => Object.hasOwn(state ?? {}, key))
+      .map((key) => [key, state?.[key as keyof Preferences]]),
+  ) };
+}
+
 export const useStore = create<StoreState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      const commit = (operation: 'tasks' | 'hidden_lessons' | 'preferences', update: (current: Preferences) => Partial<Preferences> | null): boolean => {
+        let next: Preferences;
+        try {
+          // A storage event can arrive *after* a click in this tab. The disk snapshot,
+          // not the last rendered state, is authoritative when applying an operation.
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const outer = raw === null ? null : JSON.parse(raw);
+          const saved = typeof outer === 'string' ? JSON.parse(outer) : outer;
+          if (saved && (typeof saved.state !== 'object' || saved.state === null ||
+            typeof saved.version !== 'number' || saved.version > STORAGE_VERSION)) {
+            reportIncident('storage.write_failed', { operation, reason: 'invalid_payload' });
+            return false;
+          }
+          const previous = preferences(saved
+            ? migrate(saved.state, saved.version)
+            : undefined);
+          const changes = update(previous);
+          if (!changes) return false;
+          next = { ...previous, ...changes };
+          // Keep the existing on-disk format so an older running tab can still read it.
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(JSON.stringify({ state: next, version: STORAGE_VERSION })));
+        } catch (error) {
+          reportIncident('storage.write_failed', { operation, error });
+          return false;
+        }
+        set(next);
+        return true;
+      };
+      return {
       hiddenLessons: {},
-      toggleLessonHidden: (group, seriesKey) => {
-        if (!/^\d{4}$/.test(group) || !seriesKey) return;
-        set((state) => {
+      toggleLessonHidden: (rawGroup, seriesKey, hidden) => {
+        const group = normalizeGroupId(rawGroup);
+        if (!group || !seriesKey) return false;
+        return commit('hidden_lessons', (state) => {
           const hiddenLessons = { ...state.hiddenLessons };
           const entries = { ...hiddenLessons[group] };
-          if (entries[seriesKey]) delete entries[seriesKey];
-          else entries[seriesKey] = true;
+          if (hidden ?? !Object.hasOwn(entries, seriesKey)) {
+            Object.defineProperty(entries, seriesKey, { value: true, enumerable: true, configurable: true, writable: true });
+          } else delete entries[seriesKey];
           if (Object.keys(entries).length) hiddenLessons[group] = entries;
           else delete hiddenLessons[group];
           return { hiddenLessons };
         });
       },
       lessonTasks: {},
-      setLessonTasks: (group, key, tasks) => {
-        if (!/^\d{4}$/.test(group) || !key) return false;
-        const lessonTasks = { ...get().lessonTasks };
-        const entries = { ...lessonTasks[group] };
-        if (tasks.length) entries[key] = tasks;
-        else delete entries[key];
-        if (Object.keys(entries).length) lessonTasks[group] = entries;
-        else delete lessonTasks[group];
-        const failuresBefore = storageWriteFailures;
-        set({ lessonTasks });
-        return failuresBefore === storageWriteFailures;
+      setLessonTasks: (rawGroup, key, tasks) => {
+        const group = normalizeGroupId(rawGroup);
+        if (!group || !key) return false;
+        return commit('tasks', (state) => {
+          const lessonTasks = { ...state.lessonTasks };
+          const entries = { ...lessonTasks[group] };
+          const next = typeof tasks === 'function' ? tasks(Object.hasOwn(entries, key) ? entries[key] : []) : tasks;
+          if (next.length) Object.defineProperty(entries, key, { value: next, enumerable: true, configurable: true, writable: true });
+          else delete entries[key];
+          if (Object.keys(entries).length) lessonTasks[group] = entries;
+          else delete lessonTasks[group];
+          return { lessonTasks };
+        });
       },
       groups: [],
       selectedGroup: null,
@@ -233,38 +280,31 @@ export const useStore = create<StoreState>()(
       setHasHydrated: (value) => set({ _hasHydrated: value }),
 
       addGroup: (number, { requireKnown = true } = {}) => {
-        const normalized = sanitizeGroup(number);
-        if (normalized.length !== 4) return;
-
-        const { groups, selectedGroup, scheduleGroups } = get();
-        if (requireKnown) {
-          const known = Object.keys(scheduleGroups ?? {});
-          if (!known.includes(normalized)) return;
-        }
-        if (groups.includes(normalized)) return;
-
-        set({
-          groups: [...groups, normalized],
+        const normalized = normalizeGroupId(number);
+        if (!normalized || (requireKnown && !Object.hasOwn(get().scheduleGroups, normalized))) return;
+        commit('preferences', ({ groups, selectedGroup }) => ({
+          groups: groups.includes(normalized) ? groups : [...groups, normalized],
           selectedGroup: selectedGroup ?? normalized,
-        });
+        }));
       },
 
       removeGroup: (number) => {
-        const { groups, selectedGroup } = get();
-        const newGroups = groups.filter((g) => g !== number);
-        set({
-          groups: newGroups,
-          selectedGroup:
-            selectedGroup === number ? newGroups[0] ?? null : selectedGroup,
+        const normalized = normalizeGroupId(number);
+        if (!normalized) return;
+        commit('preferences', ({ groups, selectedGroup }) => {
+          const next = groups.filter((g) => g !== normalized);
+          return { groups: next, selectedGroup: selectedGroup === normalized ? next[0] ?? null : selectedGroup };
         });
       },
 
-      selectGroup: (number) => set({ selectedGroup: number }),
+      selectGroup: (number) => {
+        const normalized = normalizeGroupId(number);
+        if (normalized) commit('preferences', () => ({ selectedGroup: normalized }));
+      },
 
       setSingleGroup: (number) => {
-        const normalized = sanitizeGroup(number);
-        if (normalized.length !== 4) return;
-        set({ groups: [normalized], selectedGroup: normalized });
+        const normalized = normalizeGroupId(number);
+        if (normalized) commit('preferences', () => ({ groups: [normalized], selectedGroup: normalized }));
       },
 
       setScheduleCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
@@ -279,7 +319,7 @@ export const useStore = create<StoreState>()(
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
-        });
+        }, 'schedule');
       },
 
       setExamsCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
@@ -294,7 +334,7 @@ export const useStore = create<StoreState>()(
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
-        });
+        }, 'exams');
       },
 
       setStudentsCache: ({ groups, contentHash, updatedAt }, stageOnly = false) => {
@@ -309,14 +349,14 @@ export const useStore = create<StoreState>()(
           groups: groups ?? {},
           contentHash: contentHash ?? null,
           updatedAt: updatedAt ?? null,
-        });
+        }, 'students');
       },
 
       loadHeavyCache: async (signal) => {
         const [schedule, exams, students] = await Promise.all([
-          readDatasetCache<ScheduleCache>(SCHEDULE_CACHE_KEY, signal),
-          readDatasetCache<ExamsCache>(EXAMS_CACHE_KEY, signal),
-          readDatasetCache<StudentsCache>(STUDENTS_CACHE_KEY, signal),
+          readDatasetCache<ScheduleCache>(SCHEDULE_CACHE_KEY, 'schedule', signal),
+          readDatasetCache<ExamsCache>(EXAMS_CACHE_KEY, 'exams', signal),
+          readDatasetCache<StudentsCache>(STUDENTS_CACHE_KEY, 'students', signal),
         ]);
 
         if (signal?.aborted) return;
@@ -352,11 +392,11 @@ export const useStore = create<StoreState>()(
       retryBootstrap: () => set({ bootstrapRetry: get().bootstrapRetry + 1 }),
 
       setTheme: (theme) => {
-        set({ theme });
+        if (!commit('preferences', () => ({ theme }))) return;
         try {
           localStorage.setItem('theme', theme);
-        } catch {
-          /* noop */
+        } catch (error) {
+          reportIncident('storage.write_failed', { operation: 'preferences', error });
         }
       },
 
@@ -385,6 +425,15 @@ export const useStore = create<StoreState>()(
           theme: 'auto',
         });
 
+
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem('theme');
+          localStorage.removeItem(INSTALL_BANNER_DISMISS_KEY);
+          localStorage.removeItem(INSTALL_BANNER_INSTALLED_KEY);
+        } catch (error) {
+          reportIncident('storage.reset_failed', { operation: 'preferences', error });
+        }
         await Promise.all([
           indexedDBAdapter.removeItem(SCHEDULE_CACHE_KEY),
           indexedDBAdapter.removeItem(nextCacheKey(SCHEDULE_CACHE_KEY)),
@@ -395,20 +444,14 @@ export const useStore = create<StoreState>()(
           indexedDBAdapter.removeItem(STORAGE_KEY),
         ]);
 
-        try {
-          localStorage.removeItem(STORAGE_KEY);
-          localStorage.removeItem('theme');
-          localStorage.removeItem(INSTALL_BANNER_DISMISS_KEY);
-          localStorage.removeItem(INSTALL_BANNER_INSTALLED_KEY);
-        } catch {
-          /* noop */
-        }
       },
-    }),
+      };
+    },
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorageAdapter),
-      version: 12,
+      version: STORAGE_VERSION,
+      merge: (saved, state) => ({ ...state, ...preferences(saved as Partial<Preferences> | undefined) }),
       partialize: (s) => ({
         hiddenLessons: s.hiddenLessons,
         lessonTasks: s.lessonTasks,
@@ -416,67 +459,79 @@ export const useStore = create<StoreState>()(
         selectedGroup: s.selectedGroup,
         theme: s.theme,
       }) as Partial<StoreState>,
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
+      onRehydrateStorage: () => (state, error) => {
+        if (error) reportIncident('storage.read_failed', { operation: 'preferences', error });
+        if (state) state.setHasHydrated(true);
+        else queueMicrotask(() => useStore.setState({ _hasHydrated: true }));
       },
-      migrate: (persisted, version) => {
-        const p = persisted as Partial<StoreState> & {
-          scheduleCache?: unknown;
-          lastFetchedAt?: unknown;
-        };
-        if (version < 11 && p) p.hiddenLessons = {};
-        // v12: задачи относятся к конкретной дате пары, старые заметки удаляются.
-        if (version < 12 && p) {
-          p.lessonTasks = {};
-          delete (p as { subjectNotes?: unknown }).subjectNotes;
-        }
-        if (version < 2 && p?.groups) {
-          p.groups = p.groups.map((g: unknown) =>
-            typeof g === 'string' ? g : (g as { number?: string })?.number ?? ''
-          );
-        }
-        if (version < 3 && p) {
-          delete p.scheduleCache;
-          delete p.lastFetchedAt;
-        }
-        if (version < 5 && p) {
-          delete (p as { scheduleGroups?: unknown }).scheduleGroups;
-          delete (p as { scheduleHash?: unknown }).scheduleHash;
-          delete (p as { scheduleUpdatedAt?: unknown }).scheduleUpdatedAt;
-          delete (p as { examsGroups?: unknown }).examsGroups;
-          delete (p as { examsHash?: unknown }).examsHash;
-          delete (p as { examsUpdatedAt?: unknown }).examsUpdatedAt;
-        }
-        if (version < 6 && p?.groups) {
-          p.groups = p.groups
-            .map((g: unknown) => String(g).replace(/\D/g, '').slice(0, 4))
-            .filter((g: string) => g.length === 4);
-          if (p.selectedGroup && !p.groups.includes(p.selectedGroup)) {
-            p.selectedGroup = p.groups[0] ?? null;
-          }
-        }
-        if (version < 8 && p) {
-          delete (p as { scheduleGroups?: unknown }).scheduleGroups;
-          delete (p as { scheduleHash?: unknown }).scheduleHash;
-          delete (p as { scheduleUpdatedAt?: unknown }).scheduleUpdatedAt;
-          delete (p as { examsGroups?: unknown }).examsGroups;
-          delete (p as { examsHash?: unknown }).examsHash;
-          delete (p as { examsUpdatedAt?: unknown }).examsUpdatedAt;
-          delete (p as { studentsGroups?: unknown }).studentsGroups;
-          delete (p as { studentsHash?: unknown }).studentsHash;
-          delete (p as { studentsUpdatedAt?: unknown }).studentsUpdatedAt;
-          delete (p as { adsRaw?: unknown }).adsRaw;
-          delete (p as { adsHash?: unknown }).adsHash;
-          delete (p as { adsUpdatedAt?: unknown }).adsUpdatedAt;
-        }
-        // v9: реклама переехала на AdFox, локальный кэш объявлений больше не нужен.
-        if (p) {
-          delete (p as { adsRaw?: unknown }).adsRaw;
-          delete (p as { adsHash?: unknown }).adsHash;
-          delete (p as { adsUpdatedAt?: unknown }).adsUpdatedAt;
-        }
-        return p as StoreState;
-      },
+      migrate,
     }
   )
 );
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if ((event.key === STORAGE_KEY || event.key === null) && event.storageArea === window.localStorage) {
+      void useStore.persist.rehydrate();
+    }
+  });
+}
+
+function migrate(persisted: unknown, version: number) {
+  const p = persisted as Partial<StoreState> & {
+    scheduleCache?: unknown;
+    lastFetchedAt?: unknown;
+  };
+  if (version < 11 && p) p.hiddenLessons = {};
+  // v12: задачи относятся к конкретной дате пары, старые заметки удаляются.
+  if (version < 12 && p) {
+    p.lessonTasks = {};
+    delete (p as { subjectNotes?: unknown }).subjectNotes;
+  }
+  if (version < 2 && p?.groups) {
+    p.groups = p.groups.map((g: unknown) =>
+      typeof g === 'string' ? g : (g as { number?: string })?.number ?? ''
+    );
+  }
+  if (version < 3 && p) {
+    delete p.scheduleCache;
+    delete p.lastFetchedAt;
+  }
+  if (version < 5 && p) {
+    delete (p as { scheduleGroups?: unknown }).scheduleGroups;
+    delete (p as { scheduleHash?: unknown }).scheduleHash;
+    delete (p as { scheduleUpdatedAt?: unknown }).scheduleUpdatedAt;
+    delete (p as { examsGroups?: unknown }).examsGroups;
+    delete (p as { examsHash?: unknown }).examsHash;
+    delete (p as { examsUpdatedAt?: unknown }).examsUpdatedAt;
+  }
+  if (version < 6 && p?.groups) {
+    p.groups = p.groups
+      .map((g: unknown) => normalizeGroupId(g))
+      .filter((g): g is string => g !== null);
+    if (p.selectedGroup && !p.groups.includes(p.selectedGroup)) {
+      p.selectedGroup = p.groups[0] ?? null;
+    }
+  }
+  if (version < 8 && p) {
+    delete (p as { scheduleGroups?: unknown }).scheduleGroups;
+    delete (p as { scheduleHash?: unknown }).scheduleHash;
+    delete (p as { scheduleUpdatedAt?: unknown }).scheduleUpdatedAt;
+    delete (p as { examsGroups?: unknown }).examsGroups;
+    delete (p as { examsHash?: unknown }).examsHash;
+    delete (p as { examsUpdatedAt?: unknown }).examsUpdatedAt;
+    delete (p as { studentsGroups?: unknown }).studentsGroups;
+    delete (p as { studentsHash?: unknown }).studentsHash;
+    delete (p as { studentsUpdatedAt?: unknown }).studentsUpdatedAt;
+    delete (p as { adsRaw?: unknown }).adsRaw;
+    delete (p as { adsHash?: unknown }).adsHash;
+    delete (p as { adsUpdatedAt?: unknown }).adsUpdatedAt;
+  }
+  // v9: реклама переехала на AdFox, локальный кэш объявлений больше не нужен.
+  if (p) {
+    delete (p as { adsRaw?: unknown }).adsRaw;
+    delete (p as { adsHash?: unknown }).adsHash;
+    delete (p as { adsUpdatedAt?: unknown }).adsUpdatedAt;
+  }
+  return p as StoreState;
+}

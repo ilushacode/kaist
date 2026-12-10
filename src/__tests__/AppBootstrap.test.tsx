@@ -1,3 +1,4 @@
+import { setIncidentSink } from '../utils/diagnostics';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,11 +32,13 @@ beforeEach(() => {
   vi.spyOn(localforage, 'getItem').mockResolvedValue(null);
   vi.spyOn(localforage, 'setItem').mockResolvedValue(null);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  setIncidentSink();
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
   cleanup();
+  setIncidentSink();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -286,9 +289,11 @@ describe('Предзагрузка данных КАИСТ', () => {
 });
 
 describe('Диагностика загрузки КАИСТ', () => {
-  const logged = () => vi.mocked(console.warn).mock.calls.filter(
-    ([message]) => typeof message === 'string' && message.startsWith('[kaist-data]'),
-  );
+  const collect = () => {
+    const sink = vi.fn();
+    setIncidentSink(sink);
+    return sink;
+  };
   const warmCache = () => {
     useStore.setState({ groups: ['3439'], selectedGroup: '3439' });
     vi.mocked(localforage.getItem).mockImplementation(async () => ({
@@ -297,6 +302,7 @@ describe('Диагностика загрузки КАИСТ', () => {
   };
 
   it('объединяет сбои входа в одно сообщение без сырого ответа', async () => {
+    const events = collect();
     fetchMock.mockImplementation(async (url) => {
       if (url.endsWith('/schedule')) throw new TypeError('arbitrary transport detail');
       if (url.endsWith('/exams')) return json({}, 503);
@@ -304,21 +310,29 @@ describe('Диагностика загрузки КАИСТ', () => {
     });
     open();
     await screen.findByRole('heading', { name: 'Данные не загрузились' });
-    expect(logged()).toEqual([[
-      '[kaist-data] blocked: schedule=transport, exams=http_503, students=invalid_payload',
-    ]]);
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'bootstrap.blocked',
+      details: expect.objectContaining({ schedule: 'transport', exams: 'http_503',
+        students: 'invalid_payload', attempt: 1, cache: 'none' }),
+    }));
+    expect(JSON.stringify(events.mock.calls)).not.toContain('private-invalid-data');
   });
 
-  it('не сообщает в Monium о сетевом сбое проверки хэшей с полным кэшем', async () => {
+  it('отмечает сбой хэша отдельно от входа при полном кэше', async () => {
+    const events = collect();
     warmCache();
     fetchMock.mockRejectedValue(new TypeError('Load failed'));
     open('/exams');
     await screen.findByText('Экзаменов пока нет');
-    expect(logged()).toEqual([]);
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledWith(expect.objectContaining({ code: 'refresh.failed',
+      details: expect.objectContaining({ hash: 'transport', cache: 'full' }) }));
     expect(fetchMock.mock.calls.filter(([url]) => url.includes('/data/'))).toHaveLength(0);
   });
 
   it('не смешивает фоновую ошибку ответа сервера с блокировкой входа', async () => {
+    const events = collect();
     warmCache();
     fetchMock.mockImplementation(async (url) => {
       if (url.endsWith('/api/hash')) return json({ hashes: { schedule: 'new', exams: 'new' } });
@@ -327,7 +341,9 @@ describe('Диагностика загрузки КАИСТ', () => {
     });
     open('/exams');
     await screen.findByText('Экзаменов пока нет');
-    expect(logged()).toEqual([['[kaist-data] background: exams=http_503']]);
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledWith(expect.objectContaining({ code: 'refresh.failed',
+      details: expect.objectContaining({ exams: 'http_503', schedule: 'transport', cache: 'full' }) }));
     expect(useStore.getState().examsError).toBe(false);
   });
 });

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Search, Check, X } from 'lucide-react';
 import { useStore } from '../hooks/useStore';
 import { useModal } from '../providers/ModalProvider';
-import { searchGroups, normalizeGroupInput } from '../utils/groups';
+import { searchGroups } from '../utils/groups';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import '../styles/GroupsModal.css';
 
@@ -24,6 +24,7 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
   const removeGroup = useStore((s) => s.removeGroup);
 
   const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
 
   const groupsSet = useMemo(() => new Set(groups), [groups]);
   const canRemove = groups.length > 1;
@@ -41,6 +42,10 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
       return;
     }
     addGroup(group, { requireKnown: true });
+    if (!useStore.getState().groups.includes(group)) {
+      setError('Не удалось добавить группу. Выберите группу в списке.');
+      return;
+    }
     selectGroup(group);
     onSelect?.(group);
     setQuery('');
@@ -61,7 +66,8 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
   };
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setQuery(normalizeGroupInput(e.target.value));
+    setQuery(e.target.value);
+    setError('');
   };
 
   const showResults = query.trim().length > 0;
@@ -85,11 +91,12 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
           <Search size={16} strokeWidth={2} className="groups_modal__input-icon" />
           <input
             type="text"
-            inputMode="numeric"
+            inputMode="text"
             autoComplete="off"
-            maxLength={4}
+            maxLength={80}
             className="groups_modal__input"
             placeholder="Номер группы"
+            aria-label="Номер группы"
             value={query}
             onChange={handleChange}
             autoFocus
@@ -97,6 +104,7 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
         </div>
       </form>
 
+      {error && <p role="alert">{error}</p>}
       <div
         className={
           'groups_modal__results' + (!hasItems ? ' groups_modal__results--centered' : '')
@@ -134,9 +142,8 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
             const isAdded = groupsSet.has(item);
             const isActive = item === selectedGroup;
             return (
-              <motion.button
+              <motion.div
                 key={item}
-                type="button"
                 className={[
                   'groups_modal__item',
                   isAdded && 'groups_modal__item--added',
@@ -144,32 +151,30 @@ export default function GroupsModal({ onSelect }: GroupsModalProps) {
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                onClick={() => handlePick(item)}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.12 }}
                 whileTap={{ scale: 0.985 }}
               >
-                <span className="groups_modal__item__num">{item}</span>
-                {isAdded && canRemove ? (
-                  <span
+                <button type="button" className="groups_modal__select" onClick={() => handlePick(item)}>
+                  <span className="groups_modal__item__num">{item}</span>
+                  {!isAdded && <span className="groups_modal__item__action groups_modal__item__action--add" aria-hidden="true">
+                    <Plus size={15} strokeWidth={2.4} />
+                  </span>}
+                  {isAdded && !canRemove && <span className="groups_modal__item__action groups_modal__item__action--check" aria-hidden="true">
+                    <Check size={15} strokeWidth={2.6} />
+                  </span>}
+                </button>
+                {isAdded && canRemove && (
+                  <button type="button"
                     className="groups_modal__item__action groups_modal__item__action--remove"
                     onClick={(e) => handleRemove(e, item)}
-                    role="button"
                     aria-label={`Удалить группу ${item}`}
                   >
                     <X size={15} strokeWidth={2.4} />
-                  </span>
-                ) : isAdded ? (
-                  <span className="groups_modal__item__action groups_modal__item__action--check">
-                    <Check size={15} strokeWidth={2.6} />
-                  </span>
-                ) : (
-                  <span className="groups_modal__item__action groups_modal__item__action--add">
-                    <Plus size={15} strokeWidth={2.4} />
-                  </span>
+                  </button>
                 )}
-              </motion.button>
+              </motion.div>
             );
           })}
       </div>
