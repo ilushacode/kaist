@@ -28,6 +28,14 @@ function snapshotDay(updatedAt?: string | null): number | undefined {
   return match ? dataDay(`${match[3]}.${match[2]}.${match[1]}`) : undefined;
 }
 
+// Та же календарная дата, что используется для границ сессии.
+export function getExamCalendarDate(value: string, updatedAt?: string | null): Date | null {
+  const day = dataDay(value, snapshotDay(updatedAt));
+  if (day === undefined) return null;
+  const date = fromKey(day);
+  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
 function monthKey(day: number): number {
   const date = fromKey(day);
   return date.getUTCFullYear() * 12 + date.getUTCMonth();

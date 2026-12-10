@@ -71,6 +71,50 @@ describe('Экзамены на главной в настоящем прило�
     expect(screen.getAllByTestId('schedule-top')).toHaveLength(1);
   });
 
+  it('приглушает только целиком прошедшие экзамены и обновляет вид после полуночи', async () => {
+    at(2027, 1, 15, 23, 59);
+    useStore.setState({
+      examsGroups: { [group]: [
+        { s: 'Вчера', ds: ['14.01.2027'] },
+        { s: 'Сегодня', ds: ['15.01.2027'], tm: '09:40' },
+        { s: 'Две даты', ds: ['14.01.2027', '16.01.2027'] },
+        { s: 'Следующая дата', ds: ['19.01.2027'] },
+        { s: 'Без года', ds: ['31.12'] },
+        { s: 'Некорректная дата', ds: ['14.01.2027', '31.02.2027'] },
+        { s: 'Без даты' },
+      ] },
+    });
+    open();
+    await header('Экзамены');
+    const card = (name: string) => screen.getByRole('heading', { name, level: 3 }).closest('article');
+    const past = 'exams__item--past';
+
+    expect(card('Вчера')).toHaveClass(past);
+    expect(card('Без года')).toHaveClass(past);
+    for (const name of ['Сегодня', 'Две даты', 'Следующая дата', 'Некорректная дата', 'Без даты']) {
+      expect(card(name)).not.toHaveClass(past);
+    }
+    expect(within(card('Сегодня')!).getByText('15 января 2027')).toHaveClass('exams__date--today');
+    expect(within(card('Две даты')!).getByText('14 января 2027,')).toHaveClass('exams__date--past');
+
+    at(2027, 1, 16, 0, 0);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(card('Сегодня')).toHaveClass(past);
+    expect(card('Две даты')).not.toHaveClass(past);
+
+    at(2027, 1, 17, 0, 0);
+    act(() => window.dispatchEvent(new Event('focus')));
+    expect(card('Две даты')).toHaveClass(past);
+  });
+
+  it('приглушает карточки и на отдельном экране экзаменов после сессии', async () => {
+    at(2027, 1, 22);
+    open('/exams');
+    await header('Экзамены');
+    expect(screen.getByText('Теория QA').closest('article')).toHaveClass('exams__item--past');
+    expect(screen.getByText('С повреждённой датой').closest('article')).not.toHaveClass('exams__item--past');
+  });
+
   it('реагирует на обе полуночи в открытой вкладке', async () => {
     at(2026, 12, 31, 23, 59);
     open();
