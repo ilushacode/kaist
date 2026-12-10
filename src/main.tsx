@@ -1,5 +1,5 @@
 import { reportIncident } from './utils/diagnostics';
-import { AppCrashScreen } from './components/AppCrashScreen';
+import { AppCrashScreen, AppErrorBoundary } from './components/AppCrashScreen';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
@@ -21,7 +21,9 @@ rootEl.innerHTML = '<div class="loader theme_light"><p class="loader__title">KAI
 const root = createRoot(rootEl, {
   onUncaughtError(error) {
     reportIncident('app.react_error', { error });
-    root.render(<AppCrashScreen />);
+  },
+  onCaughtError() {
+    // AppErrorBoundary отправляет свою структурированную запись.
   },
   onRecoverableError(error) {
     reportIncident('app.react_recovered', { error });
@@ -65,13 +67,15 @@ const boot = async () => {
 
   root.render(
     <StrictMode>
-      <PhoneFrame>
-        <HashRouter>
-          <RoutedModalProvider>
-            <App />
-          </RoutedModalProvider>
-        </HashRouter>
-      </PhoneFrame>
+      <AppErrorBoundary>
+        <PhoneFrame>
+          <HashRouter>
+            <RoutedModalProvider>
+              <App />
+            </RoutedModalProvider>
+          </HashRouter>
+        </PhoneFrame>
+      </AppErrorBoundary>
     </StrictMode>
   );
 };
