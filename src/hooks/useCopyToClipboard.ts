@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface UseCopyToClipboardResult {
@@ -38,8 +39,8 @@ export const useCopyToClipboard = (): UseCopyToClipboardResult => {
 
     if (!ok) {
       // Fallback: скрытая textarea + document.execCommand('copy').
+      const ta = document.createElement('textarea');
       try {
-        const ta = document.createElement('textarea');
         ta.value = text;
         ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
@@ -49,9 +50,10 @@ export const useCopyToClipboard = (): UseCopyToClipboardResult => {
         ta.select();
         ta.setSelectionRange(0, ta.value.length);
         ok = document.execCommand('copy');
-        document.body.removeChild(ta);
       } catch {
         ok = false;
+      } finally {
+        ta.remove();
       }
     }
 
@@ -61,6 +63,7 @@ export const useCopyToClipboard = (): UseCopyToClipboardResult => {
       timerRef.current = setTimeout(() => setCopied(false), 1600);
     }
 
+    if (!ok) reportIncident('clipboard.failed', { operation: 'clipboard' });
     return ok;
   }, []);
 

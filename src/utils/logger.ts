@@ -1,18 +1,16 @@
 import { UAParser } from 'ua-parser-js';
-import { API_BASE } from '../config';
+import { API_BASE, APP_VERSION } from '../config';
 import { getOrCreateDeviceId } from './deviceId';
-import { useStore } from '../hooks/useStore';
-
-// ─── Константы ───────────────────────────────────────────────
+import { reportIncident, setIncidentSink, type Incident } from './diagnostics';
 
 const LOG_ENDPOINT = `${API_BASE}/api/logs`;
+const PENDING_KEY = 'kaist-log-pending-v1';
 const MAX_BATCH_SIZE = 10;
-const FLUSH_INTERVAL_MS = 15_000;
+const MAX_PENDING = 30;
+const MAX_DELIVERY_ATTEMPTS = 5;
+const MAX_AGE_MS = 60 * 60_000;
+const FLUSH_INTERVAL_MS = 5_000;
 const DEDUPE_WINDOW_MS = 30_000;
-const MAX_STACK_LINES = 12;
-const MAX_MSG_LENGTH = 500;
-
-// ─── Типы ────────────────────────────────────────────────────
 
 interface LogEntry {
   id: string;
@@ -31,338 +29,199 @@ interface LogEntry {
   cnt: number;
 }
 
-// ─── Состояние ───────────────────────────────────────────────
-
-let initialized = false;
+const originalConsole = { error: console.error, warn: console.warn };
+const viewId = Math.random().toString(36).slice(2, 10);
+const screens = new Set(['/', '/students', '/teachers', '/exams', '/tasks']);
 let queue: LogEntry[] = [];
-let flushTimer: ReturnType<typeof setTimeout> | null = null;
-let isFlushing = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let listeners: AbortController | undefined;
+let sending = false;
+let attempts = 0;
+let retryAllowedAfter = 0;
+const recent = new Map<string, { first: number; entry: LogEntry }>();
 
-/** Кэш дедупликации: ключ → { lastSent, count } */
-const dedupeCache = new Map<string, { lastSent: number; count: number }>();
-
-/** Оригинальные методы console (восстанавливаем при reset). */
-const originalConsole = {
-  error: console.error.bind(console),
-  warn: console.warn.bind(console),
-};
-
-// ─── Определение окружения ───────────────────────────────────
-
-let cachedEnv: {
-  device: string;
-  browser: string;
-  os: string;
-  pwa: boolean;
-} | null = null;
-
-function detectEnvironment(): {
-  device: string;
-  browser: string;
-  os: string;
-  pwa: boolean;
-} {
-  if (cachedEnv) return cachedEnv;
-
+function persistQueue(pending = queue): void {
   try {
-    const parser = new UAParser();
-    const result = parser.getResult();
-
-    const deviceType = result.device.type ?? 'desktop';
-    const vendor = result.device.vendor ?? '';
-    const model = result.device.model ?? '';
-    const device = [deviceType, vendor, model].filter(Boolean).join(':');
-
-    const browser = [result.browser.name, result.browser.major]
-      .filter(Boolean)
-      .join(':');
-
-    const os = [result.os.name, result.os.version].filter(Boolean).join(':');
-
-    const isPwa =
-      (typeof window !== 'undefined' &&
-        window.matchMedia?.('(display-mode: standalone)').matches) ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true;
-
-    cachedEnv = {
-      device: device || 'unknown',
-      browser: browser || 'unknown',
-      os: os || 'unknown',
-      pwa: Boolean(isPwa),
-    };
+    if (pending.length) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending.slice(-MAX_PENDING)));
+    else sessionStorage.removeItem(PENDING_KEY);
   } catch {
-    cachedEnv = { device: 'unknown', browser: 'unknown', os: 'unknown', pwa: false };
+    // Приватный режим: буфер остаётся в памяти вкладки.
   }
+}
 
+function restorePending(): void {
+  try {
+    const entries: unknown = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? '[]');
+    if (!Array.isArray(entries)) return;
+    queue = entries.filter((entry) =>
+      entry && (entry.level === 'warn' || entry.level === 'error') &&
+      typeof entry.msg === 'string' && entry.msg.startsWith('[kaist:') &&
+      entry.msg.length <= 500 && Date.now() - entry.ts < MAX_AGE_MS
+    ).slice(-MAX_PENDING);
+  } catch {
+    // Повреждённый или недоступный буфер не мешает старту.
+  }
+}
+
+let cachedEnv: Pick<LogEntry, 'device' | 'browser' | 'os'> | undefined;
+function environment() {
+  if (!cachedEnv) {
+    try {
+      const parsed = new UAParser().getResult();
+      cachedEnv = {
+        device: parsed.device.type ?? 'desktop',
+        browser: [parsed.browser.name, parsed.browser.major].filter(Boolean).join(':') || 'unknown',
+        os: [parsed.os.name, parsed.os.version?.split('.')[0]].filter(Boolean).join(':') || 'unknown',
+      };
+    } catch {
+      cachedEnv = { device: 'unknown', browser: 'unknown', os: 'unknown' };
+    }
+  }
   return cachedEnv;
 }
 
-// ─── Утилиты ─────────────────────────────────────────────────
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-}
-
-function truncateStack(stack: string): string {
-  if (!stack) return '';
-  const lines = stack.split('\n');
-  if (lines.length <= MAX_STACK_LINES) return stack;
-  return lines.slice(0, MAX_STACK_LINES).join('\n') + '\n...';
-}
-
-function truncateMsg(msg: string): string {
-  if (msg.length <= MAX_MSG_LENGTH) return msg;
-  return msg.slice(0, MAX_MSG_LENGTH) + '…';
-}
-
-/** 
- * Безопасно сериализует аргументы console в строку.
- * Защищает от циклических ссылок и несериализуемых объектов.
- */
-function stringifyArgs(args: unknown[]): string {
-  return args
-    .map((arg) => {
-      if (arg instanceof Error) {
-        return `${arg.name}: ${arg.message}`;
-      }
-      if (typeof arg === 'string') return arg;
-      if (typeof arg === 'object' && arg !== null) {
-        try {
-          const seen = new WeakSet();
-          return JSON.stringify(arg, (value) => {
-            if (typeof value === 'object' && value !== null) {
-              if (seen.has(value)) return '[Circular]';
-              seen.add(value);
-            }
-            return value;
-          });
-        } catch {
-          return '[object]';
-        }
-      }
-      return String(arg);
-    })
-    .join(' ');
-}
-
-/** Извлекает стек из Error или из аргументов console. */
-function extractStack(args: unknown[]): string {
-  for (const arg of args) {
-    if (arg instanceof Error && arg.stack) {
-      return truncateStack(arg.stack);
-    }
-  }
-  return '';
-}
-
-// ─── Формирование записи ─────────────────────────────────────
-
-function buildEntry(level: 'error' | 'warn', args: unknown[]): LogEntry {
-  const env = detectEnvironment();
-  const state = useStore.getState();
-
-  return {
-    id: generateId(),
-    level,
-    msg: truncateMsg(stringifyArgs(args)),
-    stack: extractStack(args),
-    url: typeof location !== 'undefined' ? location.pathname : '',
-    group: state.selectedGroup ?? '',
-    theme: state.theme ?? 'auto',
-    device: env.device,
-    browser: env.browser,
-    os: env.os,
-    pwa: env.pwa,
-    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
-    ts: Date.now(),
-    cnt: 1,
-  };
-}
-
-// ─── Дедупликация ────────────────────────────────────────────
-
-function shouldSend(entry: LogEntry): boolean {
-  const key = `${entry.level}|${entry.msg}|${entry.stack.split('\n')[0] ?? ''}`;
+function enqueue(event: Incident): void {
+  const path = location.hash.slice(1).split(/[?#]/, 1)[0] || '/';
+  const screen = screens.has(path) ? path : 'other';
+  const pwa = Boolean(window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone);
+  const online = navigator.onLine;
+  const keyDetails = { ...event.details };
+  const attempt = keyDetails.attempt;
+  delete keyDetails.attempt;
+  delete keyDetails.elapsed_ms;
+  const key = JSON.stringify([event.code, screen, online, pwa, keyDetails]);
   const now = Date.now();
-  const cached = dedupeCache.get(key);
-
-  if (cached && now - cached.lastSent < DEDUPE_WINDOW_MS) {
-    cached.count += 1;
-    return false;
-  }
-
-  if (cached) {
-    entry.cnt = cached.count + 1;
-  }
-
-  dedupeCache.set(key, { lastSent: now, count: 0 });
-
-  if (dedupeCache.size > 200) {
-    const cutoff = now - DEDUPE_WINDOW_MS * 2;
-    for (const [k, v] of dedupeCache) {
-      if (v.lastSent < cutoff) dedupeCache.delete(k);
+  const previous = recent.get(key);
+  if (previous && now - previous.first < DEDUPE_WINDOW_MS && attempt === undefined) {
+    if (queue.includes(previous.entry)) {
+      previous.entry.cnt++;
+      persistQueue();
     }
+    return;
   }
-
-  return true;
-}
-
-// ─── Отправка ────────────────────────────────────────────────
-
-async function compressGzip(data: string): Promise<Blob | null> {
-  try {
-    if (typeof CompressionStream === 'undefined') return null;
-    const stream = new Blob([data])
-      .stream()
-      .pipeThrough(new CompressionStream('gzip'));
-    return await new Response(stream).blob();
-  } catch {
-    return null;
-  }
-}
-
-async function sendBatch(entries: LogEntry[], useKeepalive = false): Promise<void> {
-  if (entries.length === 0) return;
-
-  let json: string;
-  try {
-    // Защита от любых неожиданных циклических ссылок на верхнем уровне
-    json = JSON.stringify(entries);
-  } catch {
-    return; // Если не смогли сериализовать — молча пропускаем, чтобы не спамить
-  }
-
-  const gzipBlob = await compressGzip(json);
-  const body = gzipBlob ?? new Blob([json], { type: 'application/json' });
-  
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Device-Id': getOrCreateDeviceId(),
+  const id = getOrCreateDeviceId();
+  const context = Object.entries(event.details).map(([field, value]) => `${field}=${value}`).join(' ');
+  // Старый приёмник может отбрасывать новые поля: основные ключи идут прямо в msg.
+  const msg = `[kaist:${event.code}] support=${id} release=${APP_VERSION} screen=${screen} view=${viewId} ${context} | ${event.label}`.slice(0, 500);
+  const entry: LogEntry = {
+    id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    level: event.level, msg, stack: event.stack, url: screen, group: '', theme: '',
+    ...environment(), pwa, online, ts: now, cnt: 1,
   };
-
-  if (gzipBlob) {
-    headers['Content-Encoding'] = 'gzip';
-  }
-
-  try {
-    await fetch(LOG_ENDPOINT, {
-      method: 'POST',
-      headers,
-      body,
-      keepalive: useKeepalive,
-      cache: 'no-store',
-    });
-  } catch {
-    // Не логируем ошибку отправки, чтобы не уйти в бесконечный цикл
-  }
+  recent.delete(key);
+  recent.set(key, { first: now, entry });
+  if (recent.size > 200) recent.delete(recent.keys().next().value!);
+  queue = [...queue, entry].slice(-MAX_PENDING);
+  persistQueue();
+  if (attempts >= MAX_DELIVERY_ATTEMPTS && now >= retryAllowedAfter) attempts = 0;
+  if (queue.length >= MAX_BATCH_SIZE && attempts === 0) void flush();
+  else schedule();
 }
 
-function scheduleFlush(): void {
-  if (flushTimer) return;
-  flushTimer = setTimeout(() => {
-    flushTimer = null;
+function schedule(): void {
+  if (timer || !queue.length || !navigator.onLine || attempts >= MAX_DELIVERY_ATTEMPTS) return;
+  timer = setTimeout(() => {
+    timer = undefined;
     void flush();
-  }, FLUSH_INTERVAL_MS);
+  }, FLUSH_INTERVAL_MS * 2 ** attempts);
 }
 
-async function flush(useKeepalive = false): Promise<void> {
-  if (isFlushing || queue.length === 0) return;
-  isFlushing = true;
-
-  const batch = queue.splice(0, MAX_BATCH_SIZE);
-  await sendBatch(batch, useKeepalive);
-
-  isFlushing = false;
-
-  if (queue.length > 0) {
-    scheduleFlush();
+async function flush(keepalive = false): Promise<void> {
+  if (sending || !navigator.onLine || typeof fetch !== 'function') return;
+  if (timer) { clearTimeout(timer); timer = undefined; }
+  queue = queue.filter((entry) => Date.now() - entry.ts < MAX_AGE_MS);
+  if (!queue.length) { persistQueue(); return; }
+  sending = true;
+  const batch = queue.slice(0, MAX_BATCH_SIZE);
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const res = await fetch(LOG_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Device-Id': getOrCreateDeviceId() },
+      body: new Blob([JSON.stringify(batch)], { type: 'application/json' }),
+      signal: controller.signal,
+      keepalive,
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+    if (!res.ok && (res.status >= 500 || res.status === 408 || res.status === 429 || !res.status)) {
+      attempts++;
+    } else {
+      const delivered = new Set(batch.map(({ id }) => id));
+      queue = queue.filter(({ id }) => !delivered.has(id));
+      attempts = 0;
+    }
+  } catch {
+    attempts++;
+  } finally {
+    clearTimeout(deadline);
+    sending = false;
+    if (attempts >= MAX_DELIVERY_ATTEMPTS) retryAllowedAfter = Date.now() + 180_000;
+    persistQueue();
+    schedule();
   }
 }
 
-// ─── Перехват ────────────────────────────────────────────────
-
-function interceptConsole(): void {
-  console.error = (...args: unknown[]) => {
-    originalConsole.error(...args);
-    const entry = buildEntry('error', args);
-    if (shouldSend(entry)) {
-      queue.push(entry);
-      scheduleFlush();
-      if (queue.length >= MAX_BATCH_SIZE) void flush();
-    }
-  };
-
-  console.warn = (...args: unknown[]) => {
-    originalConsole.warn(...args);
-    const entry = buildEntry('warn', args);
-    if (shouldSend(entry)) {
-      queue.push(entry);
-      scheduleFlush();
-      if (queue.length >= MAX_BATCH_SIZE) void flush();
-    }
-  };
+function captureResource(target: EventTarget | null): void {
+  if (!(target instanceof Element)) return;
+  const rawUrl = target.getAttribute('src') ?? target.getAttribute('href');
+  if (!rawUrl) return;
+  try {
+    if (new URL(rawUrl, location.href).origin !== location.origin) return;
+  } catch { return; }
+  const resource = target.tagName === 'SCRIPT' ? 'script' :
+    target.tagName === 'IMG' ? 'image' : target.tagName === 'LINK' ? 'stylesheet' : 'other';
+  reportIncident('app.resource_failed', { resource });
 }
-
-function interceptGlobalErrors(): void {
-  window.addEventListener('error', (event) => {
-    const entry = buildEntry('error', [
-      event.error ?? `${event.message} at ${event.filename}:${event.lineno}`,
-    ]);
-    if (shouldSend(entry)) {
-      queue.push(entry);
-      scheduleFlush();
-    }
-  });
-
-  window.addEventListener('unhandledrejection', (event) => {
-    const entry = buildEntry('error', [
-      event.reason instanceof Error
-        ? event.reason
-        : `Unhandled rejection: ${String(event.reason)}`,
-    ]);
-    if (shouldSend(entry)) {
-      queue.push(entry);
-      scheduleFlush();
-    }
-  });
-}
-
-function interceptPageHide(): void {
-  const handler = () => {
-    if (document.visibilityState === 'hidden') {
-      void flush(true);
-    }
-  };
-
-  window.addEventListener('pagehide', () => void flush(true));
-  document.addEventListener('visibilitychange', handler);
-}
-
-// ─── Публичный API ───────────────────────────────────────────
 
 export function initLogger(): void {
-  if (initialized) return;
-  initialized = true;
-
-  detectEnvironment();
-  interceptConsole();
-  interceptGlobalErrors();
-  interceptPageHide();
+  if (listeners) return;
+  listeners = new AbortController();
+  const { signal } = listeners;
+  restorePending();
+  setIncidentSink(enqueue);
+  console.error = (...args) => {
+    originalConsole.error.apply(console, args);
+    reportIncident('console.error', { error: args.find((item) => item instanceof Error) });
+  };
+  console.warn = (...args) => {
+    originalConsole.warn.apply(console, args);
+    reportIncident('console.warn', { error: args.find((item) => item instanceof Error) });
+  };
+  window.addEventListener('error', (event: Event) => {
+    if (event instanceof ErrorEvent) reportIncident('app.js_error', { error: event.error });
+    else captureResource(event.target);
+  }, { signal, capture: true });
+  window.addEventListener('unhandledrejection', (event) => {
+    reportIncident('app.unhandled_rejection', { error: event.reason });
+  }, { signal });
+  window.addEventListener('online', () => { attempts = 0; void flush(); }, { signal });
+  window.addEventListener('pagehide', () => void flush(true), { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flush(true);
+    else if (attempts >= MAX_DELIVERY_ATTEMPTS && Date.now() >= retryAllowedAfter) {
+      attempts = 0;
+      void flush();
+    }
+  }, { signal });
+  schedule();
 }
 
-export function flushLogs(): Promise<void> {
-  return flush(false);
-}
+export function flushLogs(): Promise<void> { return flush(); }
 
 export function resetLoggerForTests(): void {
-  if (!initialized) return;
+  listeners?.abort();
+  listeners = undefined;
+  setIncidentSink();
   console.error = originalConsole.error;
   console.warn = originalConsole.warn;
   queue = [];
-  dedupeCache.clear();
-  if (flushTimer) {
-    clearTimeout(flushTimer);
-    flushTimer = null;
-  }
-  initialized = false;
+  recent.clear();
+  attempts = 0;
+  retryAllowedAfter = 0;
+  if (timer) clearTimeout(timer);
+  timer = undefined;
+  persistQueue();
 }

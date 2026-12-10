@@ -41,6 +41,10 @@ describe('collectAllStudents', () => {
 describe('searchStudents', () => {
   const entries: StudentEntry[] = collectAllStudents(studentsGroups);
 
+  it('не превращает смешанный запрос в номер группы', () => {
+    expect(searchStudents(entries, 'неттакого3439')).toEqual([]);
+  });
+
   it('пустой запрос — пустой результат', () => {
     expect(searchStudents(entries, '')).toEqual([]);
     expect(searchStudents(entries, '   ')).toEqual([]);

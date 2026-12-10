@@ -1,32 +1,12 @@
-import { formatDM, getMondayOfWeek } from './date';
+import { formatDM, isEvenAcademicWeek, parseTimeToMinutes } from './date';
 import { getLessonType } from './lesson';
 import type { GroupScheduleLesson, Lesson } from '../types';
 
-const WEEK_MS = 1000 * 60 * 60 * 24 * 7;
 const EVEN_WEEK = 'чет';
 const ODD_WEEK = 'нечет';
 
-export const getSemesterStart = (date: Date): Date => {
-  const year = date.getFullYear();
-  const month = date.getMonth();
-
-  if (month >= 8 && month <= 11) {
-    return new Date(year, 8, 1);
-  }
-
-  if (month >= 0 && month <= 5) {
-    return new Date(year, 1, 1);
-  }
-
-  return new Date(year, 8, 1);
-};
-
-export const isEvenWeek = (date: Date): boolean => {
-  const startMonday = getMondayOfWeek(getSemesterStart(date));
-  const monday = getMondayOfWeek(date);
-  const diff = Math.round((monday.getTime() - startMonday.getTime()) / WEEK_MS);
-  return Math.abs(diff) % 2 === 0;
-};
+// Единый учебный календарь для фильтра и подписи недели.
+export const isEvenWeek = isEvenAcademicWeek;
 
 const toFullDate = (date: Date): string => {
   const day = String(date.getDate()).padStart(2, '0');
@@ -73,60 +53,34 @@ export const getLessonsForDate = (
   return lessons
     .filter((lesson) => isLessonOnDate(lesson, date))
     .map(mapLesson)
-    .sort((a, b) => a.time.localeCompare(b.time));
+    .sort((a, b) => {
+      const first = parseTimeToMinutes(a.time);
+      const second = parseTimeToMinutes(b.time);
+      if (!Number.isFinite(first)) return Number.isFinite(second) ? 1 : 0;
+      if (!Number.isFinite(second)) return -1;
+      return first - second;
+    });
 };
 
-/**
- * Находит все группы, у которых есть такая же пара (поток).
- * Если у пары есть конкретные даты (ds), сравниваем их массивы.
- * Если дат нет, сравниваем по дню недели (d).
- */
+/** Ищет группы, у которых эта пара действительно идёт в выбранный день. */
 export const getLessonGroups = (
   scheduleGroups: Record<string, GroupScheduleLesson[]> | null | undefined,
-  targetLesson: Lesson
+  targetLesson: Lesson,
+  date: Date,
 ): string[] => {
   if (!scheduleGroups) return [];
-
-  const groups: string[] = [];
-  
-  // Нормализуем даты целевой пары для сравнения (сортируем и склеиваем)
-  const targetDatesStr = targetLesson.dates
-    .filter((v) => /\d/.test(v)) // оставляем только даты, отбрасываем "чет"/"нечет"
-    .sort()
-    .join(',');
-
-  for (const [group, lessons] of Object.entries(scheduleGroups)) {
-    const hasMatch = lessons.some((l) => {
-      const mapped = mapLesson(l);
-      
-      // Базовое совпадение: время, предмет, аудитория, корпус, преподаватель
-      const baseMatch =
-        mapped.time === targetLesson.time &&
-        mapped.subject === targetLesson.subject &&
-        mapped.room === targetLesson.room &&
-        mapped.building === targetLesson.building &&
-        mapped.teacher === targetLesson.teacher;
-
-      if (!baseMatch) return false;
-
-      // Нормализуем даты текущей пары
-      const currentDatesStr = mapped.dates
-        .filter((v) => /\d/.test(v))
-        .sort()
-        .join(',');
-
-      // Если есть конкретные даты, они должны совпадать
-      if (targetDatesStr || currentDatesStr) {
-        if (targetDatesStr !== currentDatesStr) return false;
-      }
-
-      return true;
-    });
-
-    if (hasMatch) {
-      groups.push(group);
-    }
-  }
-
-  return groups.sort((a, b) => a.localeCompare(b, 'ru'));
+  const targetTime = parseTimeToMinutes(targetLesson.time);
+  return Object.entries(scheduleGroups)
+    .filter(([, lessons]) => lessons.some((source) => {
+      if (!isLessonOnDate(source, date)) return false;
+      const lesson = mapLesson(source);
+      return (lesson.time === targetLesson.time || parseTimeToMinutes(lesson.time) === targetTime)
+        && lesson.subject === targetLesson.subject
+        && lesson.type === targetLesson.type
+        && lesson.room === targetLesson.room
+        && lesson.building === targetLesson.building
+        && lesson.teacher === targetLesson.teacher;
+    }))
+    .map(([group]) => group)
+    .sort((a, b) => a.localeCompare(b, 'ru'));
 };

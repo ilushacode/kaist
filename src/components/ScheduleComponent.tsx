@@ -1,3 +1,4 @@
+import { reportIncident } from '../utils/diagnostics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useSwipeable } from 'react-swipeable';
@@ -14,22 +15,31 @@ import { EMPTY_SUBTITLES } from '../content/emptySubtitles';
 import { slideVariants, slideTransition } from '../animations/variants';
 import Loader from './LoaderComponent';
 import { DataLoadError } from './DataLoadError';
+import { useModal } from '../providers/ModalProvider';
+import GroupsModal from '../modals/GroupsModal';
 import type { Direction, Lesson } from '../types';
 import '../styles/Schedule.css';
 
 const EMPTY_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_sleep.png`;
 
 interface ScheduleComponentProps {
+  showHomeAd?: boolean;
   selectedDate: Date;
   onDateChange?: (date: Date) => void;
 }
 
-export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleComponentProps) => {
+export const ScheduleComponent = ({ selectedDate, onDateChange, showHomeAd = true }: ScheduleComponentProps) => {
   const selectedGroup = useStore((s) => s.selectedGroup);
   const scheduleGroups = useStore((s) => s.scheduleGroups);
   const scheduleError = useStore((s) => s.scheduleError);
   const scheduleLoading = useStore((s) => s.scheduleLoading);
   const retryBootstrap = useStore((s) => s.retryBootstrap);
+  const { openModal } = useModal();
+  const selectedGroupMissing = selectedGroup !== null && !scheduleLoading && !scheduleError &&
+    Object.keys(scheduleGroups).length > 0 && !Object.prototype.hasOwnProperty.call(scheduleGroups, selectedGroup);
+  useEffect(() => {
+    if (selectedGroupMissing) reportIncident('schedule.group_missing');
+  }, [selectedGroupMissing, selectedGroup]);
 
   const [direction, setDirection] = useState<Direction>(0);
   const [renderedDate, setRenderedDate] = useState<Date>(selectedDate);
@@ -145,6 +155,18 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
       );
     }
 
+    if (selectedGroupMissing) {
+      return (
+        <section className="data-load-error">
+          <h2 className="data-load-error__title" role="status">Для группы {selectedGroup} нет расписания в загруженных данных</h2>
+          <p className="data-load-error__help">Группа осталась в избранном. Можно выбрать другую.</p>
+          <button type="button" className="data-load-error__action" onClick={() => openModal(GroupsModal)}>
+            Выбрать группу
+          </button>
+        </section>
+      );
+    }
+
     if (lessons.length === 0) {
       return (
         <ScheduleEmpty
@@ -171,6 +193,8 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
     );
   }, [
     selectedGroup,
+    selectedGroupMissing,
+    openModal,
     scheduleLoading,
     scheduleError,
     lessons,
@@ -183,11 +207,11 @@ export const ScheduleComponent = ({ selectedDate, onDateChange }: ScheduleCompon
 
   return (
     <div className="schedule-viewport-wrapper">
-      <AdBanner
+      {showHomeAd && <AdBanner
         placement="schedule-top"
         className="ad-banner--page"
         context={{ building: dayBuilding, group: selectedGroup }}
-      />
+      />}
 
       <ScheduleDateRow selectedDate={selectedDate} onDateChange={onDateChange} />
 

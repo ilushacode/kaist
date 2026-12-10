@@ -1,3 +1,6 @@
+import { useCalendarDay } from './hooks/useCalendarDay';
+import { useExamHome } from './hooks/useExamHome';
+import { reportIncident } from './utils/diagnostics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
@@ -15,7 +18,7 @@ import { TeachersPage } from './pages/TeachersPage';
 import { ExamsPage } from './pages/ExamsPage';
 import { TasksPage } from './pages/TasksPage';
 import { InstallBanner } from './components/InstallBannerComponent';
-import { compareDay, getMondayOfWeek, shiftDate } from './utils/date';
+import { compareDay, getMondayOfWeek, getSemesterRange, shiftDate, startOfDay } from './utils/date';
 import { useTheme } from './hooks/useTheme';
 import { useStats } from './hooks/useStats';
 import {
@@ -23,27 +26,12 @@ import {
   type SupportIssue,
 } from './utils/browserSupport';
 
-function getSemesterRange(today: Date): { start: Date; end: Date } {
-  const year = today.getFullYear();
-  const autumnStart = new Date(year, 8, 1);
-  const autumnEnd = new Date(year, 11, 31);
-  if (compareDay(today, autumnEnd) <= 0) {
-    return { start: autumnStart, end: autumnEnd };
-  }
-  const springStart = new Date(year + 1, 1, 1);
-  const springEnd = new Date(year + 1, 4, 31);
-  return { start: springStart, end: springEnd };
-}
-
 function App() {
   useTheme();
   useStats();
 
-  const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
+  const today = useCalendarDay();
+  const examsOnHome = useExamHome(today);
 
   const location = useLocation();
   const [selectedDate, setSelectedDate] = useState<Date>(today);
@@ -59,11 +47,13 @@ function App() {
     checkBrowserSupport()
       .then((report) => {
         if (cancelled) return;
+        if (!report.ok) reportIncident('browser.unsupported', { issues: report.issues });
         setSupportIssues(report.ok ? [] : report.issues);
         setSupportChecked(true);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
+        reportIncident('browser.probe_failed', { error });
         setSupportIssues([]);
         setSupportChecked(true);
       });
@@ -87,9 +77,22 @@ function App() {
   useEffect(() => {
     if (prevGroupRef.current !== selectedGroup) {
       prevGroupRef.current = selectedGroup;
-      setSelectedDate(today);
+      setSelectedDate(startOfDay(new Date()));
     }
-  }, [selectedGroup, today]);
+  }, [selectedGroup]);
+
+  const previousToday = useRef(today);
+  useEffect(() => {
+    const previous = previousToday.current;
+    previousToday.current = today;
+    if (compareDay(previous, today) !== 0) {
+      setSelectedDate((date) => {
+        const { start, end } = getSemesterRange(today);
+        return compareDay(date, previous) === 0 ||
+          compareDay(date, start) < 0 || compareDay(date, end) > 0 ? today : date;
+      });
+    }
+  }, [today]);
 
   const { start: semesterStart, end: semesterEnd } = useMemo(
     () => getSemesterRange(today),
@@ -98,17 +101,22 @@ function App() {
 
   const currentMonday = useMemo(() => getMondayOfWeek(selectedDate), [selectedDate]);
 
-  const canPrev = compareDay(shiftDate(currentMonday, -7), semesterStart) >= 0;
-  const canNext = compareDay(shiftDate(currentMonday, 7), semesterEnd) <= 0;
+  const previousMonday = shiftDate(currentMonday, -7);
+  const nextMonday = shiftDate(currentMonday, 7);
+  const canPrev = compareDay(shiftDate(previousMonday, 6), semesterStart) >= 0;
+  const canNext = compareDay(nextMonday, semesterEnd) <= 0;
 
-  const handlePrevWeek = () => {
-    if (!canPrev) return;
-    setSelectedDate(shiftDate(currentMonday, -7));
+  const selectDateInSemester = (date: Date) => {
+    const { start, end } = getSemesterRange(startOfDay(new Date()));
+    if (compareDay(date, start) >= 0 && compareDay(date, end) <= 0) setSelectedDate(date);
   };
-
+  const handlePrevWeek = () => {
+    if (canPrev) selectDateInSemester(
+      compareDay(previousMonday, semesterStart) < 0 ? semesterStart : previousMonday,
+    );
+  };
   const handleNextWeek = () => {
-    if (!canNext) return;
-    setSelectedDate(shiftDate(currentMonday, 7));
+    if (canNext) selectDateInSemester(nextMonday);
   };
 
   if (!supportChecked || !hasHydrated) {
@@ -148,27 +156,28 @@ function App() {
     return <SetGroupComponent />;
   }
 
+  const renderSchedule = (isHome: boolean) => (
+    <SchedulePage
+      isHome={isHome}
+      today={today}
+      selectedDate={selectedDate}
+      setSelectedDate={selectDateInSemester}
+      onPrevWeek={handlePrevWeek}
+      onNextWeek={handleNextWeek}
+      canPrev={canPrev}
+      canNext={canNext}
+    />
+  );
+
   return (
     <div className="container">
       <AnimatePresence mode="wait" initial={false}>
         <Routes location={location} key={location.pathname}>
-          <Route
-            path="/"
-            element={
-              <SchedulePage
-                today={today}
-                selectedDate={selectedDate}
-                setSelectedDate={setSelectedDate}
-                onPrevWeek={handlePrevWeek}
-                onNextWeek={handleNextWeek}
-                canPrev={canPrev}
-                canNext={canNext}
-              />
-            }
-          />
+          <Route path="/" element={examsOnHome ? <ExamsPage isHome /> : renderSchedule(true)} />
+          <Route path="/schedule" element={examsOnHome ? renderSchedule(false) : <Navigate to="/" replace />} />
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/teachers" element={<TeachersPage />} />
-          <Route path="/exams" element={<ExamsPage />} />
+          <Route path="/exams" element={examsOnHome ? <Navigate to="/" replace /> : <ExamsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

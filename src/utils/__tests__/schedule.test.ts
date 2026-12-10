@@ -1,47 +1,46 @@
 import { describe, it, expect } from 'vitest';
 import {
-  getSemesterStart,
+  getLessonGroups,
   isEvenWeek,
   isLessonOnDate,
   mapLesson,
   getLessonsForDate,
 } from '../schedule';
+import { getSemesterRange, isEvenAcademicWeek } from '../date';
 import type { GroupScheduleLesson } from '../../types';
 
-describe('getSemesterStart', () => {
-  it('для осенних дат — 1 сентября', () => {
-    const d = getSemesterStart(new Date(2025, 9, 1));
-    expect(d.getFullYear()).toBe(2025);
-    expect(d.getMonth()).toBe(8);
-    expect(d.getDate()).toBe(1);
+describe('единый календарь', () => {
+  it.each([
+    [new Date(2027, 0, 13), new Date(2027, 0, 1), new Date(2027, 4, 31)],
+    [new Date(2026, 8, 7), new Date(2026, 8, 1), new Date(2026, 11, 31)],
+    [new Date(2026, 6, 1), new Date(2026, 5, 1), new Date(2026, 7, 31)],
+  ])('диапазон содержит выбранный день', (today, start, end) => {
+    expect(getSemesterRange(today)).toEqual({ start, end });
   });
 
-  it('для зимних дат — 1 февраля того же года', () => {
-    const d = getSemesterStart(new Date(2026, 2, 1));
-    expect(d.getFullYear()).toBe(2026);
-    expect(d.getMonth()).toBe(1);
-    expect(d.getDate()).toBe(1);
-  });
-
-  it('для января — 1 февраля того же года', () => {
-    const d = getSemesterStart(new Date(2026, 0, 15));
-    expect(d.getFullYear()).toBe(2026);
-    expect(d.getMonth()).toBe(1);
-    expect(d.getDate()).toBe(1);
-  });
-
-  it('для летних каникул (июль) — 1 сентября текущего года', () => {
-    const d = getSemesterStart(new Date(2026, 6, 15));
-    expect(d.getFullYear()).toBe(2026);
-    expect(d.getMonth()).toBe(8);
-    expect(d.getDate()).toBe(1);
+  it('показывает пары той же чётности, что подписана в шапке', () => {
+    const monday = new Date(2027, 8, 6);
+    expect(isEvenWeek(monday)).toBe(isEvenAcademicWeek(monday));
+    expect(isEvenAcademicWeek(monday)).toBe(true);
+    expect(getLessonsForDate([
+      { d: '1', t: '09:00', ds: ['чет'], s: 'Чётная' },
+      { d: '1', t: '09:00', ds: ['нечет'], s: 'Нечётная' },
+    ], monday).map(({ subject }) => subject)).toEqual(['Чётная']);
   });
 });
 
-describe('isEvenWeek', () => {
-  it('первая неделя семестра — чётная', () => {
-    const d = new Date(2025, 8, 8);
-    expect(typeof isEvenWeek(d)).toBe('boolean');
+describe('getLessonGroups', () => {
+  it('сверяет фактический день и тип пары, а не весь список дат', () => {
+    const date = new Date(2027, 8, 6);
+    const base = { t: '09:00', s: 'Физика', k: 'лек', b: '3', a: '423', p: 'Иванов' };
+    const source = { ...base, d: '1', ds: ['06.09', '13.09'] };
+    expect(getLessonGroups({
+      '3439': [source],
+      '3440': [{ ...base, t: '9:00', ds: ['06.09.2027'] }],
+      '3441': [{ ...base, d: '2' }],
+      '3442': [{ ...base, d: '1', ds: ['нечет'] }],
+      '3443': [{ ...base, d: '1', k: 'лаб' }],
+    }, mapLesson(source), date)).toEqual(['3439', '3440']);
   });
 });
 
@@ -108,7 +107,7 @@ describe('getLessonsForDate', () => {
   it('фильтрует и сортирует по времени', () => {
     const lessons: GroupScheduleLesson[] = [
       { d: '1', t: '11:00', s: 'B' },
-      { d: '1', t: '09:00', s: 'A' },
+      { d: '1', t: '9:00', s: 'A' },
       { d: '2', t: '10:00', s: 'C' },
     ];
     const result = getLessonsForDate(lessons, monday);

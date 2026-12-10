@@ -57,11 +57,8 @@ describe('useStore', () => {
 
   describe('removeGroup', () => {
     it('удаляет группу', () => {
-      useStore.setState({
-        groups: ['3439', '4191'],
-        selectedGroup: '3439',
-        scheduleGroups: { '3439': [], '4191': [] },
-      });
+      useStore.getState().setSingleGroup('3439');
+      useStore.getState().addGroup('4191', { requireKnown: false });
       useStore.getState().removeGroup('3439');
       expect(useStore.getState().groups).toEqual(['4191']);
       expect(useStore.getState().selectedGroup).toBe('4191');
@@ -192,5 +189,46 @@ describe('скрытые пары', () => {
     await useStore.getState().resetAll();
     await useStore.persist.rehydrate();
     expect(useStore.getState().hiddenLessons).toEqual({});
+  });
+});
+
+describe('параллельные вкладки', () => {
+  const put = (state: object) => localStorage.setItem('kaist-app-v5', JSON.stringify(JSON.stringify({ state, version: 12 })));
+
+  it('фоновое временное изменение не пишет настройки; операции читают свежий снимок ещё до storage события', async () => {
+    useStore.getState().setSingleGroup('3439');
+    put({ groups: ['3439', '43АБ'], selectedGroup: '43АБ', theme: 'dark', lessonTasks: {
+      '43АБ': { math: [{id: 'remote', text: 'Из второй вкладки'}] },
+    } });
+    const old = localStorage.getItem('kaist-app-v5');
+    useStore.getState().setScheduleLoading(true);
+    expect(localStorage.getItem('kaist-app-v5')).toBe(old);
+    expect(useStore.getState().selectedGroup).toBe('3439');
+    useStore.getState().setLessonTasks('43АБ', 'math', (tasks) => [{id: 'local', text: 'Текущая вкладка'}, ...tasks]);
+    expect(useStore.getState().lessonTasks['43АБ'].math.map((task) => task.id)).toEqual(['local','remote']);
+    expect(useStore.getState().groups).toEqual(['3439','43АБ']);
+    expect(useStore.getState().theme).toBe('dark');
+    expect(useStore.getState().scheduleLoading).toBe(true);
+    await useStore.persist.rehydrate();
+    expect(useStore.getState().selectedGroup).toBe('43АБ');
+  });
+
+  it('синхронизирует удаление по storage событию, не возвращая удалённые задачи', () => {
+    useStore.getState().setSingleGroup('K-4301');
+    useStore.getState().setLessonTasks('K-4301', 'math', [{id: 'old', text: 'Удалили'}]);
+    put({ groups: ['K-4301'], selectedGroup: 'K-4301', hiddenLessons: {'K-4301': {a: true}} });
+    const newest = localStorage.getItem('kaist-app-v5');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kaist-app-v5', storageArea: localStorage }));
+    expect(useStore.getState().lessonTasks).toEqual({});
+    expect(useStore.getState().hiddenLessons['K-4301']).toEqual({a:true});
+    expect(localStorage.getItem('kaist-app-v5')).toBe(newest);
+  });
+
+  it('не превращает буквенную группу в совпадающую цифровую и не обрезает длинный ключ', () => {
+    useStore.setState({scheduleGroups: {'3439': [], '3439А': []}});
+    useStore.getState().addGroup('3439А');
+    useStore.getState().addGroup('x3439!', {requireKnown: false});
+    expect(useStore.getState().groups).toEqual(['3439А']);
+    expect(useStore.getState().selectedGroup).toBe('3439А');
   });
 });

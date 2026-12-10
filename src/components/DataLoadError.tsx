@@ -1,3 +1,4 @@
+import { SupportCode } from './SupportCode';
 import '../styles/DataLoadError.css';
 
 const IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_error.webp`;
@@ -24,6 +25,7 @@ export function DataLoadError({ title, onRetry }: DataLoadErrorProps) {
       <p className="data-load-error__help">
         Попробуйте без VPN или в другой сети.
       </p>
+      <SupportCode />
     </div>
   );
 }

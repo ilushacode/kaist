@@ -53,7 +53,7 @@ export const searchStudents = (
   const raw = String(query ?? '').trim();
   if (raw.length < 1) return [];
   const needle = normalizeForSearch(raw);
-  const groupNeedle = raw.replace(/\D/g, '');
+  const groupNeedle = /^\d{1,4}$/.test(raw) ? raw : '';
 
   const scored: Array<{
     result: StudentSearchResult;

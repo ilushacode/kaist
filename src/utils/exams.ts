@@ -1,21 +1,23 @@
 import type { Exam, GroupExamRaw } from '../types';
 
+const text = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
+
 const normalizeExam = (raw: GroupExamRaw): Exam | null => {
   if (!raw || typeof raw !== 'object') return null;
 
   const rawDates = raw.ds ?? raw.dt ?? raw.dates;
   const dates = Array.isArray(rawDates)
-    ? rawDates
+    ? rawDates.filter((value): value is string => typeof value === 'string')
     : typeof rawDates === 'string' && rawDates
       ? [rawDates]
       : [];
 
   return {
-    subject: raw.s ?? raw.subject ?? 'Без названия',
-    time: raw.tm ?? raw.time ?? '00:00',
-    room: raw.a ?? raw.room ?? '',
-    building: raw.b ?? raw.building ?? '',
-    teacher: raw.p ?? raw.teacher ?? '',
+    subject: text(raw.s ?? raw.subject, 'Без названия'),
+    time: text(raw.tm ?? raw.time, '00:00'),
+    room: text(raw.a ?? raw.room, ''),
+    building: text(raw.b ?? raw.building, ''),
+    teacher: text(raw.p ?? raw.teacher, ''),
     dates,
   };
 };

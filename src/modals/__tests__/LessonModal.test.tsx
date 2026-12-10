@@ -10,7 +10,7 @@ const lesson: Lesson = {
 };
 const date = new Date(2026, 10, 19);
 beforeEach(async () => { await useStore.getState().resetAll(); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe('Задачи пары', () => {
   it('сохраняет после потери фокуса и разделяет даты, пары и группы', async () => {
     const view = render(<LessonModal lesson={lesson} group="3439" date={date} />);
@@ -54,4 +54,25 @@ describe('Задачи пары', () => {
     fireEvent.change(field, { target: { value: '1\n2\n3\n4' } });
     expect(field).toHaveValue('1\n2\n3');
   });
+});
+
+it('оставляет черновик после ошибки квоты и сохраняет его ровно один раз после повтора', () => {
+  const view = render(<LessonModal lesson={lesson} group="3439А" date={date} />);
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  fireEvent.click(screen.getByText('Добавить'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Сохранить черновик' } });
+  fireEvent.blur(screen.getByRole('textbox'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Не удалось сохранить задачи');
+  expect(screen.getByRole('textbox')).toHaveValue('Сохранить черновик');
+  expect(screen.getByLabelText('Количество задач')).toHaveTextContent('0');
+  view.unmount();
+  render(<LessonModal lesson={lesson} group="3439А" date={date} />);
+  expect(screen.getByRole('textbox')).toHaveValue('Сохранить черновик');
+  write.mockRestore();
+  fireEvent.click(screen.getByRole('button', { name: 'Повторить сохранение' }));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByLabelText('Количество задач')).toHaveTextContent('1');
+  expect(screen.getByText('Сохранить черновик')).toBeInTheDocument();
 });

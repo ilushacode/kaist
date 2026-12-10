@@ -1,8 +1,10 @@
+import { reportIncident } from './utils/diagnostics';
+import { AppCrashScreen, AppErrorBoundary } from './components/AppCrashScreen';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { ModalProvider } from './providers/ModalProvider';
+import { RoutedModalProvider } from './providers/ModalProvider';
 import { HashRouter } from 'react-router-dom';
 import { PhoneFrame } from './components/PhoneFrameComponent';
 import { initLogger } from './utils/logger';
@@ -13,6 +15,20 @@ initLogger();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');
+
+rootEl.innerHTML = '<div class="loader theme_light"><p class="loader__title">KAIST</p></div>';
+
+const root = createRoot(rootEl, {
+  onUncaughtError(error) {
+    reportIncident('app.react_error', { error });
+  },
+  onCaughtError() {
+    // AppErrorBoundary отправляет свою структурированную запись.
+  },
+  onRecoverableError(error) {
+    reportIncident('app.react_recovered', { error });
+  },
+});
 
 const boot = async () => {
   // 0. Чистим URL от служебных параметров (v, t, _r)
@@ -36,8 +52,8 @@ const boot = async () => {
     if (changed) {
       window.history.replaceState({}, '', url.toString());
     }
-  } catch {
-    /* noop */
+  } catch (error) {
+    reportIncident('app.url_cleanup_failed', { error });
   }
 
   // 1. Проверяем URL на предмет принудительного сброса
@@ -46,27 +62,25 @@ const boot = async () => {
     return;
   }
 
-  // 2. HTML-лоадер
-  rootEl.innerHTML = `
-    <div class="loader theme_light">
-      <p class="loader__title">KAIST</p>
-    </div>
-  `;
-
-  // 3. Проверка обновлений и рендер
+  // 2. Проверка обновлений и рендер
   await checkAndApplyUpdates();
 
-  createRoot(rootEl).render(
+  root.render(
     <StrictMode>
-      <PhoneFrame>
-        <HashRouter>
-          <ModalProvider>
-            <App />
-          </ModalProvider>
-        </HashRouter>
-      </PhoneFrame>
+      <AppErrorBoundary>
+        <PhoneFrame>
+          <HashRouter>
+            <RoutedModalProvider>
+              <App />
+            </RoutedModalProvider>
+          </HashRouter>
+        </PhoneFrame>
+      </AppErrorBoundary>
     </StrictMode>
   );
 };
 
-void boot();
+void boot().catch((error: unknown) => {
+  reportIncident('app.boot_failed', { error });
+  root.render(<AppCrashScreen />);
+});

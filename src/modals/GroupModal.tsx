@@ -1,5 +1,4 @@
 import { Check, Plus, X } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useMemo } from 'react';
 import { useStore } from '../hooks/useStore';
 import { useModal } from '../providers/ModalProvider';
@@ -64,19 +63,20 @@ export default function GroupModal() {
           orderedGroups.map((group) => {
             const isActive = group === selectedGroup;
             return (
-              <motion.div
+              <div
                 key={group}
                 className={
                   'group_modal__item' +
                   (isActive ? ' group_modal__item--active' : '')
                 }
-                onClick={() => handleSelect(group)}
-                whileTap={{ scale: 0.985 }}
               >
-                <span className="group_modal__item__check">
-                  {isActive && <Check size={14} strokeWidth={2.6} />}
-                </span>
-                <span className="group_modal__item__num">{group}</span>
+                <button type="button" className="group_modal__item__select"
+                  aria-current={isActive ? 'true' : undefined} onClick={() => handleSelect(group)}>
+                  <span className="group_modal__item__check" aria-hidden="true">
+                    {isActive && <Check size={14} strokeWidth={2.6} />}
+                  </span>
+                  <span className="group_modal__item__num">{group}</span>
+                </button>
                 {canRemove ? (
                   <button
                     type="button"
@@ -89,7 +89,7 @@ export default function GroupModal() {
                 ) : (
                   <span className="group_modal__item__spacer" aria-hidden="true" />
                 )}
-              </motion.div>
+              </div>
             );
           })
         )}

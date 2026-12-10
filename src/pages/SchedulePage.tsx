@@ -5,6 +5,7 @@ import { ScheduleComponent } from '../components/ScheduleComponent';
 import { pageVariants, PAGE_TRANSITION } from '../animations/presets';
 
 interface SchedulePageProps {
+  isHome?: boolean;
   today: Date;
   selectedDate: Date;
   setSelectedDate: (date: Date) => void;
@@ -15,6 +16,7 @@ interface SchedulePageProps {
 }
 
 export function SchedulePage({
+  isHome = true,
   today,
   selectedDate,
   setSelectedDate,
@@ -32,7 +34,7 @@ export function SchedulePage({
       exit="exit"
       transition={PAGE_TRANSITION}
     >
-      <HeaderComponent title={'Расписание'} />
+      <HeaderComponent title={'Расписание'} backButton={!isHome} />
       <DayList
         today={today}
         selectedDate={selectedDate}
@@ -42,7 +44,7 @@ export function SchedulePage({
         canPrev={canPrev}
         canNext={canNext}
       />
-      <ScheduleComponent selectedDate={selectedDate} onDateChange={setSelectedDate} />
+      <ScheduleComponent selectedDate={selectedDate} onDateChange={setSelectedDate} showHomeAd={isHome} />
     </motion.div>
   );
 }

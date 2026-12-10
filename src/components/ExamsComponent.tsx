@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useCalendarDay } from '../hooks/useCalendarDay';
 import { useStore } from '../hooks/useStore';
 import { getExamsForGroup } from '../utils/exams';
 import { usePrefetchImage } from '../hooks/usePrefetchImage';
@@ -12,6 +13,8 @@ const EMPTY_IMAGE_SRC = `${import.meta.env.BASE_URL}images/goose_sleep.webp`;
 
 export const ExamsComponent = () => {
   const selectedGroup = useStore((s) => s.selectedGroup);
+  const today = useCalendarDay();
+  const examsUpdatedAt = useStore((s) => s.examsUpdatedAt);
   const examsGroups = useStore((s) => s.examsGroups);
   const examsError = useStore((s) => s.examsError);
   const examsLoading = useStore((s) => s.examsLoading);
@@ -51,7 +54,7 @@ export const ExamsComponent = () => {
   return (
     <div className="exams">
       {exams.map((exam, i) => (
-        <ExamCard key={`${exam.subject}-${exam.time}-${i}`} exam={exam} index={i} />
+        <ExamCard key={`${exam.subject}-${exam.time}-${i}`} exam={exam} index={i} today={today} examsUpdatedAt={examsUpdatedAt} />
       ))}
     </div>
   );
