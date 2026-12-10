@@ -125,7 +125,9 @@ export default function useBootstrap(): BootstrapStatus {
             if (!hasGroupData(data.groups)) throw new InvalidDatasetError();
 
             // Уже открытые данные не меняем; отсутствующий раздел можно показать сразу.
-            save({ ...data, contentHash: data.contentHash ?? serverHash ?? null }, cached);
+            // /api/hash отдаёт версию gzip-объекта, а meta.contentHash — хэш его JSON.
+            // Для следующей проверки запоминаем версию из того же источника.
+            save({ ...data, contentHash: serverHash ?? data.contentHash ?? null }, cached);
             return null;
           } catch (error) {
             if (signal.aborted) return null;

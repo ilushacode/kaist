@@ -255,7 +255,7 @@ describe('Предзагрузка данных КАИСТ', () => {
     expect(await screen.findByText('Экзаменов пока нет')).toBeVisible();
     expect(useStore.getState().scheduleHash).toBe('old');
     await act(async () => {
-      slow.resolve(json({ groups: { '3439': [], '4191': [] } }));
+      slow.resolve(json({ groups: { '3439': [], '4191': [] }, meta: { contentHash: 'different-json-hash' } }));
     });
     expect(useStore.getState().scheduleHash).toBe('old');
     expect(Object.keys(useStore.getState().scheduleGroups)).toEqual(['3439']);
