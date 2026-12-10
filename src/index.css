@@ -131,6 +131,8 @@ html, body, #root {
   flex-shrink: 0;
   width: 36px;
   height: 4px;
+  appearance: none;
+  border: 0;
   border-radius: 2px;
   background: #d0d0d0;
   margin: 10px auto 4px;
@@ -217,23 +219,7 @@ html, body, #root {
   outline: 2px solid var(--primary-color);
   outline-offset: 3px;
 }
-.modal-sheet__close {
-  position: absolute;
-  z-index: 1;
-  top: 4px;
-  right: 12px;
-  min-width: 36px;
-  min-height: 36px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--font-color);
-  cursor: pointer;
-}
-
-.modal-sheet__close:focus-visible {
-  outline: 2px solid currentColor;
+.modal-sheet__drag-handle:focus-visible {
+  outline: 2px solid var(--primary-color);
   outline-offset: -2px;
 }

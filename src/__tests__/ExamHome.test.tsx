@@ -61,6 +61,7 @@ describe('Экзамены на главной в настоящем прило�
     expect(screen.getAllByTestId('schedule-top')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Открыть меню' }));
     const menu = await screen.findByRole('dialog', { name: 'Меню' });
+    expect(within(menu).queryByText(/код для поддержки/i)).toBeNull();
     expect(within(menu).queryByRole('button', { name: 'Экзамены' })).toBeNull();
     fireEvent.click(within(menu).getByRole('button', { name: 'Расписание' }));
     await header('Расписание');

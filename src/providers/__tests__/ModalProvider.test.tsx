@@ -37,6 +37,20 @@ it('переводит фокус в подписанный диалог, уде
   expect(screen.getByText('Фоновая команда').closest('[inert]')).toBeNull();
 });
 
+it('закрывает диалог нажатием на полоску без отдельного крестика', () => {
+  render(<ModalProvider><Trigger/></ModalProvider>);
+  const trigger = screen.getByRole('button', { name: 'Открыть окно' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog');
+  const close = within(dialog).getByRole('button', { name: 'Закрыть окно' });
+  expect(close).toHaveClass('modal-sheet__drag-handle');
+  expect(close.querySelector('svg')).toBeNull();
+  fireEvent.click(close);
+  expect(trigger).toHaveFocus();
+  expect(trigger.closest('[inert]')).toBeNull();
+});
+
 it('закрывает окно по Escape, если после удаления поля фокус оказался на body', () => {
   render(<ModalProvider><Trigger/></ModalProvider>);
   const trigger = screen.getByRole('button', { name: 'Открыть окно' });
