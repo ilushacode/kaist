@@ -37,6 +37,19 @@ it('переводит фокус в подписанный диалог, уде
   expect(screen.getByText('Фоновая команда').closest('[inert]')).toBeNull();
 });
 
+it('закрывает окно по Escape, если после удаления поля фокус оказался на body', () => {
+  render(<ModalProvider><Trigger/></ModalProvider>);
+  const trigger = screen.getByRole('button', { name: 'Открыть окно' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const close = screen.getByRole('button', { name: 'Закрыть окно' });
+  close.blur();
+  expect(document.body).toHaveFocus();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(trigger).toHaveFocus();
+  expect(trigger.closest('[inert]')).toBeNull();
+});
+
 it('закрывает прежний диалог при переходе назад, снимает inert с новой страницы', () => {
   function Back() {
     const navigate = useNavigate();

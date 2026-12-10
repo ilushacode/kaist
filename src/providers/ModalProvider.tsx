@@ -116,13 +116,20 @@ function ModalSheet({ modal, closeModal }: { modal: ModalState; closeModal: () =
     }
   }, [headingId]);
 
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
+  useLayoutEffect(() => {
+    if (!present) return;
+    // После удаления активного поля (например, сохранения задачи) фокус
+    // может оказаться на body. Escape должен закрывать и такое окно.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
-      event.stopPropagation();
       closeModal();
-      return;
-    }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [present, closeModal]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Tab') return;
     const sheet = sheetRef.current;
     if (!sheet) return;
