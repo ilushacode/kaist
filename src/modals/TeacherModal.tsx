@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useStore } from '../hooks/useStore';
 import { capitalizeName } from '../utils/string';
-import { formatDM } from '../utils/date';
+import { compareDay, formatISO, getSemesterRange } from '../utils/date';
+import { useCalendarDay } from '../hooks/useCalendarDay';
 import {
   buildTeacherLessons,
   getTeacherLessonsForDate,
@@ -29,13 +30,18 @@ export default function TeacherModal({ teacher }: TeacherModalProps) {
     [teacher, scheduleGroups]
   );
 
-  const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
+  const today = useCalendarDay();
   const [selectedDate, setSelectedDate] = useState<Date>(today);
+  const previousToday = useRef(today);
+  useEffect(() => {
+    const previous = previousToday.current;
+    previousToday.current = today;
+    if (compareDay(previous, today) !== 0) {
+      const { start, end } = getSemesterRange(today);
+      setSelectedDate((date) => compareDay(date, previous) === 0 ||
+        compareDay(date, start) < 0 || compareDay(date, end) > 0 ? today : date);
+    }
+  }, [today]);
   const { renderedDate, direction } = useSlideDirection(selectedDate);
 
   const lessons = useMemo(
@@ -45,7 +51,7 @@ export default function TeacherModal({ teacher }: TeacherModalProps) {
 
   const isBusyDay = (date: Date) => hasLessonsOnDate(refs, date);
 
-  const animationKey = formatDM(renderedDate);
+  const animationKey = formatISO(renderedDate);
 
   if (scheduleLoading && refs.length === 0 && !scheduleError) {
     return (
