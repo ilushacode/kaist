@@ -6,7 +6,7 @@ import {
   DAY_LIST_EDGE_PADDING,
   DAY_NAMES,
 } from '../schedule/constants';
-import { compareDay, getMondayOfWeek, shiftDate } from '../../utils/date';
+import { compareDay, getMondayOfWeek, getSemesterRange, shiftDate } from '../../utils/date';
 
 const DESKTOP_QUERY = '(min-width: 900px)';
 
@@ -24,18 +24,6 @@ function useIsDesktop(): boolean {
   }, []);
 
   return isDesktop;
-}
-
-function getSemesterRange(today: Date): { start: Date; end: Date } {
-  const year = today.getFullYear();
-  const autumnStart = new Date(year, 8, 1);
-  const autumnEnd = new Date(year, 11, 31);
-  if (compareDay(today, autumnEnd) <= 0) {
-    return { start: autumnStart, end: autumnEnd };
-  }
-  const springStart = new Date(year + 1, 1, 1);
-  const springEnd = new Date(year + 1, 4, 31);
-  return { start: springStart, end: springEnd };
 }
 
 function buildWeeks(start: Date, end: Date): Date[][] {
@@ -77,10 +65,8 @@ export const TeacherDayList = ({
   const parentRef = useRef<HTMLDivElement | null>(null);
   const isDesktop = useIsDesktop();
 
-  const weeks = useMemo(() => {
-    const { start, end } = getSemesterRange(today);
-    return buildWeeks(start, end);
-  }, [today]);
+  const { start: semesterStart, end: semesterEnd } = useMemo(() => getSemesterRange(today), [today]);
+  const weeks = useMemo(() => buildWeeks(semesterStart, semesterEnd), [semesterStart, semesterEnd]);
 
   // Неделя, которую сейчас видно в полосе. Используется только для стрелок -
   // сам selectedDate при ручной прокрутке не меняется.
@@ -118,7 +104,7 @@ export const TeacherDayList = ({
     if (!selectedDate || weeks.length === 0) return;
     const targetMonday = getMondayOfWeek(selectedDate);
     const weekIndex = weeks.findIndex((week) =>
-      week.some((date) => compareDay(date, targetMonday) === 0)
+      week.length > 0 && compareDay(getMondayOfWeek(week[0]), targetMonday) === 0
     );
     if (weekIndex < 0) return;
 
@@ -128,7 +114,7 @@ export const TeacherDayList = ({
 
     isProgrammaticScrollRef.current = true;
     virtualizer.scrollToIndex(weekIndex, { align: 'start' });
-    setVisibleMonday(targetMonday);
+    setVisibleMonday((old) => compareDay(old, targetMonday) === 0 ? old : targetMonday);
 
     const release = () => {
       if (el) el.style.scrollSnapType = prevSnap || 'x mandatory';
@@ -156,7 +142,7 @@ export const TeacherDayList = ({
       const weekIndex = Math.round(el.scrollLeft / weekWidth);
       const week = weeks[weekIndex];
       if (!week || week.length === 0) return;
-      const monday = week[0];
+      const monday = getMondayOfWeek(week[0]);
       if (compareDay(monday, visibleMonday) !== 0) {
         setVisibleMonday(monday);
       }
@@ -174,32 +160,20 @@ export const TeacherDayList = ({
     };
   }, [weeks, visibleMonday]);
 
-  // Стрелки работают относительно ВИДИМОЙ недели
-  const canPrev = useMemo(() => {
-    if (weeks.length === 0) return false;
-    const firstMonday = weeks[0][0];
-    if (!firstMonday) return false;
-    return compareDay(visibleMonday, firstMonday) > 0;
-  }, [weeks, visibleMonday]);
+  // Границы считаем по понедельникам, включая неполные первую и последнюю недели.
+  const canPrev = compareDay(visibleMonday, getMondayOfWeek(semesterStart)) > 0;
+  const canNext = compareDay(visibleMonday, getMondayOfWeek(semesterEnd)) < 0;
 
-  const canNext = useMemo(() => {
-    if (weeks.length === 0) return false;
-    const lastWeek = weeks[weeks.length - 1];
-    const lastMonday = lastWeek[0];
-    if (!lastMonday) return false;
-    return compareDay(visibleMonday, lastMonday) < 0;
-  }, [weeks, visibleMonday]);
-
-  // Сдвигаем selectedDate на неделю, но день недели сохраняем.
-  const handlePrev = () => {
-    if (!canPrev) return;
-    setSelectedDate(shiftDate(selectedDate, -7));
+  // Переключаем видимую неделю, сохраняя день недели выбранной даты.
+  // Если этот день вне семестра, выбираем ближайшую доступную дату.
+  const moveWeek = (delta: number) => {
+    const weekday = (selectedDate.getDay() + 6) % 7;
+    const date = shiftDate(visibleMonday, delta * 7 + weekday);
+    setSelectedDate(compareDay(date, semesterStart) < 0 ? semesterStart :
+      compareDay(date, semesterEnd) > 0 ? semesterEnd : date);
   };
-
-  const handleNext = () => {
-    if (!canNext) return;
-    setSelectedDate(shiftDate(selectedDate, 7));
-  };
+  const handlePrev = () => { if (canPrev) moveWeek(-1); };
+  const handleNext = () => { if (canNext) moveWeek(1); };
 
   const showNav = isDesktop && weeks.length > 1;
 
