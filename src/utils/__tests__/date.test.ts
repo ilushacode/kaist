@@ -169,8 +169,17 @@ describe('isLessonPast', () => {
 });
 
 describe('isPastDay', () => {
-  it('true для прошедшего дня', () => {
-    expect(isPastDay('01.01')).toBe(true);
+  it('различает прошедший и текущий день независимо от даты запуска теста', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2027, 0, 1, 12));
+      expect(isPastDay('31.12.2026')).toBe(true);
+      expect(isPastDay('31.12', new Date(2027, 0, 1))).toBe(true);
+      expect(isPastDay('01.01')).toBe(false);
+      expect(isTodayDay('01.01')).toBe(true);
+      vi.setSystemTime(new Date(2027, 0, 2, 12));
+      expect(isPastDay('01.01')).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 });
 
